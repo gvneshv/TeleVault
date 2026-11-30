@@ -29,6 +29,19 @@ Until step 1 is done nothing breaks: the archiver records no name history, ignor
 - Web shell: service worker cache **v66**; two new shell files (`media-view.js`, `call-labels.js`). Nothing to migrate (step 5 reads columns that already exist).
 - Known limits: the original file name of a document is not stored; a PDF is downloaded, not opened in the page; backup of `data/` is still not part of `scripts/backup.py`.
 
+### Added / Fixed - saving files you can follow, backfill of several chats, reload and chat-view fixes
+
+- **Settings -> Files says who saves the files.** Files are downloaded by the archiver only while it runs; the card now says so, framed in red when it is stopped (and follows the sidebar button at once). While files are waiting and the archiver runs, a small animated curve (`web/js/lib/curve-loader.js`, the "Original Thinking" loader from paidax01's math-curve-loaders, free to use) sits beside the counts, and the card re-reads them every 30 seconds without redrawing the rest of the page. When nothing waits any more it says "Finished", also when some files could not be saved.
+- **Stop saving** (`POST /api/media/stop`): takes the files that are waiting out of the queue (`pending` -> `skipped`). Nothing is deleted, a download in progress finishes, new files are still queued. Saving the file types again puts them back. The "skipped" label now reads "switched off or stopped".
+- **Sizes keep one decimal** (`10.7 GB`, `12.3 MB`): a 10 GiB limit used to be rounded to "11 GB".
+- **Backfill: tick several chats.** The chat dropdown is a list of ticks with a search box ("All chats" while none is ticked). `POST /api/backfill/start` accepts `chats` (a list; `chat` still works), `backfill.py --chat` can be repeated; one run, one history line, one cooldown. Each id is length-bounded and the list is capped at 500 (`utils/validation.py`).
+- **Backfill: a quick run is no longer silent.** A run that ends before any poll saw it running now refreshes the history table by itself and shows a one-line note instead of nothing.
+- **Reload no longer throws you into the last chat.** A reload (F5) drops `#/chats/<id>/m/<id>` from the address and comes back to the tab that was open (kept per browser tab). A pasted link or bookmark still opens its chat.
+- **"Latest messages" also appears when you scroll far up** a chat that is fully loaded (before it only appeared after "show in context"); pressing it scrolls to the end.
+- **Photos:** the message bubble now hugs the picture instead of being as wide as the original image (the picture sat to the left of a wide empty bubble).
+- **Log wording:** `Media 2095: stored.` is now `Media record 2095: stored.` - it is a database row number, not a count.
+- Web shell: service worker cache **v67**; one new shell file (`curve-loader.js`). Nothing to migrate.
+
 ### Added - a chat picker for the backfill (replaces the "@username or numeric ID" field)
 
 - The start dialog now has a **dropdown**: "All chats (except blocked ones)" by default, then Private chats, Groups and Channels, sorted by name (so typing a letter jumps to it). A private chat shows **your own label** for that person (the one from the chat view), otherwise Telegram's name. **Blocked chats are not listed.** The chat id the picker sends is the one `backfill.py --chat` already took.
