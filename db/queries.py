@@ -1119,6 +1119,29 @@ def requeue_media(conn: Connection, statuses: Sequence[str] = RETRYABLE_MEDIA_ST
     return count
 
 
+def stop_pending_media(conn: Connection) -> int:
+    """
+    Take every file that is still waiting for its download out of the queue ('pending' -> 'skipped'); returns how many.
+
+    This is the "Stop saving files" button of Settings -> Files.
+    The file-type choice is left as it is, so files that arrive LATER are still queued; only what waits right now is withheld.
+    A download already in progress finishes (it is one file, and its outcome is recorded normally).
+    Nothing is deleted, and stored files are never touched.
+    Undoing it is what saving the file types again does: save_media_policy() puts 'skipped' files of every switched-on kind back in the queue.
+    Returns 0 on an archive without the message_media table.
+    """
+    if not _message_media_ready(conn):
+        conn.rollback()
+        return 0
+    try:
+        count = conn.execute(sql_text("UPDATE message_media SET status = 'skipped' WHERE status = 'pending'")).rowcount
+        _commit(conn)
+    except Exception:
+        conn.rollback()
+        raise
+    return count
+
+
 def backfill_cooldown_remaining(conn: Connection, cooldown_seconds: int) -> int:
     """
     Whole seconds until a new backfill may start (0 = allowed now), for the "one backfill per cooldown period" rule.

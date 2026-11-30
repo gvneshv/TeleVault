@@ -174,3 +174,71 @@ class TestRetry:
 
     def test_a_signed_out_caller_is_refused(self, client):
         assert client.post(RETRY, json={}).status_code == 401
+
+
+class TestSeveralChats:
+    """The picker of the start dialog sends `chats`; each becomes its own --chat argument of the worker."""
+
+    def chat_args(self, cmd):
+        return [cmd[i + 1] for i, part in enumerate(cmd) if part == "--chat"]
+
+    def test_every_ticked_chat_becomes_a_chat_argument_in_order(self, client, world, spawned):
+        resp = client.post(START, json={"chats": ["12", "-1001", "@news"]}, headers=auth(world["alice"]["token"]))
+        assert resp.status_code == 200, resp.text
+        assert self.chat_args(spawned[0]) == ["12", "-1001", "@news"]
+
+    def test_the_single_chat_field_still_works_and_merges_without_repeats(self, client, world, spawned):
+        resp = client.post(START, json={"chat": "12", "chats": ["12", "13"]}, headers=auth(world["alice"]["token"]))
+        assert resp.status_code == 200, resp.text
+        assert self.chat_args(spawned[0]) == ["12", "13"]
+
+    def test_no_chats_means_no_chat_argument(self, client, world, spawned):
+        assert client.post(START, json={"chats": []}, headers=auth(world["alice"]["token"])).status_code == 200
+        assert self.chat_args(spawned[0]) == []
+
+    def test_the_list_and_each_entry_are_bounded(self, client, world, spawned):
+        from utils.validation import BACKFILL_CHAT_SELECTOR_MAX_LENGTH, BACKFILL_CHATS_MAX_COUNT
+
+        headers = auth(world["alice"]["token"])
+        too_many = [str(i) for i in range(BACKFILL_CHATS_MAX_COUNT + 1)]
+        assert client.post(START, json={"chats": too_many}, headers=headers).status_code == 422
+        assert client.post(START, json={"chats": ["1" * (BACKFILL_CHAT_SELECTOR_MAX_LENGTH + 1)]}, headers=headers).status_code == 422
+        assert client.post(START, json={"chat": "1" * (BACKFILL_CHAT_SELECTOR_MAX_LENGTH + 1)}, headers=headers).status_code == 422
+        assert client.post(START, json={"chats": [""]}, headers=headers).status_code == 422
+        assert spawned == []
+
+    def test_several_chats_are_held_to_the_cooldown_too(self, client, world, spawned, cooldown_on):
+        add_run(world["alice"]["archive"], "completed", 60)
+        assert client.post(START, json={"chats": ["12", "13"]}, headers=auth(world["alice"]["token"])).status_code == 429
+        assert spawned == []
+
+
+class TestStopSaving:
+    """POST /api/media/stop: what waits right now is withheld; nothing is deleted and nobody else's files are touched."""
+
+    STOP = "/api/media/stop"
+
+    def test_waiting_files_are_taken_out_of_the_queue_and_the_rest_is_left_alone(self, client, world):
+        seed_media(world["alice"]["archive"], ["pending", "pending", "stored", "too_large", "failed"])
+        resp = client.post(self.STOP, headers=auth(world["alice"]["token"]))
+        assert resp.status_code == 200 and resp.json() == {"stopped": 2}
+        assert statuses(world["alice"]["archive"]) == ["skipped", "skipped", "stored", "too_large", "failed"]
+
+    def test_only_the_callers_own_archive_is_touched(self, client, world):
+        seed_media(world["alice"]["archive"], ["pending"])
+        seed_media(world["bob"]["archive"], ["pending"])
+        assert client.post(self.STOP, headers=auth(world["alice"]["token"])).json() == {"stopped": 1}
+        assert statuses(world["bob"]["archive"]) == ["pending"]
+
+    def test_nothing_waiting_is_zero_not_an_error(self, client, world):
+        assert client.post(self.STOP, headers=auth(world["alice"]["token"])).json() == {"stopped": 0}
+
+    def test_saving_the_file_types_again_puts_them_back_in_the_queue(self, client, world):
+        seed_media(world["alice"]["archive"], ["pending", "pending"])
+        client.post(self.STOP, headers=auth(world["alice"]["token"]))
+        resp = client.put("/api/media/policy", json={"photo": True, "video": True, "voice": True, "audio": True, "document": True}, headers=auth(world["alice"]["token"]))
+        assert resp.status_code == 200 and resp.json()["queued"] == 2
+        assert statuses(world["alice"]["archive"]) == ["pending", "pending"]
+
+    def test_a_signed_out_caller_is_refused(self, client):
+        assert client.post(self.STOP).status_code == 401

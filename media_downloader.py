@@ -145,12 +145,12 @@ async def _fetch_and_store(client: Any, user_id: int, job: dict[str, Any], limit
         if exc.errno == errno.ENOSPC:
             # The real disk is full, whatever the configured limit says.
             # Not the file's fault, and not worth retrying right now.
-            logger.error("The disk is full: media %s was not saved. Free some space (see RUNBOOK.md).", media_id)
+            logger.error("The disk is full: media record %s was not saved. Free some space (see RUNBOOK.md).", media_id)
             return "disk_full", {}
-        logger.warning("Media %s could not be saved (%s).", media_id, type(exc).__name__)
+        logger.warning("Media record %s could not be saved (%s).", media_id, type(exc).__name__)
         return "failed", {}
     except Exception as exc:
-        logger.warning("Media %s could not be downloaded (%s).", media_id, type(exc).__name__)
+        logger.warning("Media record %s could not be downloaded (%s).", media_id, type(exc).__name__)
         return "failed", {}
     finally:
         # Whatever happened, a half-written file never stays behind.
@@ -194,9 +194,9 @@ async def process_next(
         # The message was deleted from the archive while we were downloading (its row went with it): nobody refers to the file any more.
         if status == "stored":
             (media_dir(user_id) / str(media_id)).unlink(missing_ok=True)
-        logger.info("Media %s was removed from the archive before its download finished; the file was discarded.", media_id)
+        logger.info("Media record %s was removed from the archive before its download finished; the file was discarded.", media_id)
     else:
-        logger.info("Media %s: %s.", media_id, status)
+        logger.info("Media record %s: %s.", media_id, status)
     return Outcome(status, used_telegram)
 
 

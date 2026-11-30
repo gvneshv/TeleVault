@@ -2,6 +2,7 @@
 Downloaded media, for the CALLING account only.
 
     POST /api/media/retry  - put files that were refused or failed back in the download queue
+    POST /api/media/stop   - take the files that are waiting out of the queue (Settings -> Files, "Stop saving")
     GET  /api/media/policy - which file types are stored (Settings -> Files)
     PUT  /api/media/policy - change that
     GET  /api/media/usage  - what the stored files take and how many wait / were refused (Settings -> Files)
@@ -73,6 +74,19 @@ def retry_media(body: MediaRetryIn, conn: Connection = Depends(get_archive_write
     """Requeue the account's refused/failed files (see the module docstring).
     Returns how many were put back."""
     return {"requeued": db.queries.requeue_media(conn, body.statuses)}
+
+
+class MediaStopOut(BaseModel):
+    stopped: int
+
+
+@router.post("/stop", response_model=MediaStopOut)
+def stop_media(conn: Connection = Depends(get_archive_write_connection)):
+    """
+    Stop saving the files that are waiting right now (see db.queries.stop_pending_media()).
+    The downloader inside the archiver keeps running but finds nothing to do; saving the file types again in Settings -> Files queues the files once more.
+    """
+    return {"stopped": db.queries.stop_pending_media(conn)}
 
 
 class MediaPolicyIn(BaseModel):

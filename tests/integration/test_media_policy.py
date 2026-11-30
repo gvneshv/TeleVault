@@ -183,3 +183,37 @@ class TestMigration:
         finally:
             del os.environ["TELEVAULT_ALEMBIC_URL_OVERRIDE"]
             eng.dispose()
+
+
+class TestStopPending:
+    """q.stop_pending_media(): "Stop saving" in Settings -> Files."""
+
+    def test_only_waiting_files_are_withheld(self, archive):
+        for i, status in enumerate(["pending", "pending", "stored", "failed", "too_large"], start=1):
+            message_with(archive.conn, i, "photo")
+            archive.conn.execute(
+                sa.text("UPDATE message_media SET status = :s, file_path = :p WHERE message_id = (SELECT id FROM messages WHERE tg_message_id = :t)"),
+                {"s": status, "p": "users/1/media/1" if status == "stored" else None, "t": i},
+            )
+        archive.conn.commit()
+        assert q.stop_pending_media(archive.conn) == 2
+        archive.conn.rollback()
+        got = [r[0] for r in archive.conn.execute(sa.text("SELECT status FROM message_media ORDER BY id")).all()]
+        assert got == ["skipped", "skipped", "stored", "failed", "too_large"]
+        assert q.next_pending_media(archive.conn) is None
+
+    def test_the_file_type_choice_is_not_changed_so_new_files_are_still_queued(self, archive):
+        message_with(archive.conn, 1, "photo")
+        q.stop_pending_media(archive.conn)
+        assert q.get_media_policy(archive.conn) == ALL_ON
+        message_with(archive.conn, 2, "photo")
+        assert q.next_pending_media(archive.conn) is not None
+
+    def test_saving_the_policy_again_is_the_way_back(self, archive):
+        message_with(archive.conn, 1, "photo")
+        q.stop_pending_media(archive.conn)
+        assert q.save_media_policy(archive.conn, ["photo", "video", "voice", "audio", "document"]) == {"skipped": 0, "queued": 1}
+        assert statuses(archive.conn) == {"photo": "pending"}
+
+    def test_nothing_waiting_is_zero(self, archive):
+        assert q.stop_pending_media(archive.conn) == 0
