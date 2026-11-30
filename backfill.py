@@ -5,6 +5,7 @@ Run with (normally started for you by the web UI's Backfill tab - POST /api/back
     python backfill.py --user-id 1                      # every chat the account is in
     python backfill.py --user-id 1 --chat @someusername  # one chat only
     python backfill.py --user-id 1 --chat -1001234567890 # one chat by numeric ID
+    python backfill.py --user-id 1 --chat 12345 --chat @news  # several chats (repeat --chat)
     python backfill.py --user-id 1 --chat @someusername --limit 500  # cap per chat, useful for testing
     python backfill.py --user-id 1 --full                # force a full re-walk of every chat, ignoring what's already archived
     python backfill.py --user-id 1 --mode text           # message text only (no files);  --mode media = only messages that carry a file
@@ -114,7 +115,7 @@ import sys
 import time
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 from datetime import datetime, timezone
 
@@ -566,8 +567,13 @@ async def backfill_chat(
 
 
 async def run(
-    user_id: int, chat_selector: str | None, limit: int | None, force_full: bool = False, mode: str = "all"
+    user_id: int, chat_selector: str | Sequence[str] | None, limit: int | None, force_full: bool = False, mode: str = "all"
 ) -> None:
+    """
+    Run one backfill for the account. `chat_selector` is one chat (id / @username), several of them (the web UI's picker), or None for every chat.
+    A run over several chats is ONE run: one status file, one row in backfill_runs (the selectors joined by ", "), one cooldown.
+    """
+    selectors: list[str] = [chat_selector] if isinstance(chat_selector, str) and chat_selector else list(chat_selector or [])
     try:
         account = load_account_context(user_id)
     except AccountContextError as exc:
@@ -611,7 +617,7 @@ async def run(
         sql_text(
             "INSERT INTO backfill_runs (status, chat_selector) VALUES ('running', :chat_selector) RETURNING id"
         ),
-        {"chat_selector": chat_selector},
+        {"chat_selector": ", ".join(selectors) or None},
     ).scalar()
     run_conn.commit()
 
@@ -669,15 +675,17 @@ async def run(
     flood_stopped = False
     flood_wait_seconds = 0
     try:
-        if chat_selector:
-            # Numeric chat_id or @username/invite-style identifier - get_entity() resolves either.
-            try:
-                target = int(chat_selector)
-            except ValueError:
-                target = chat_selector
-            entity = await _with_flood_retry(f"look up chat {chat_selector!r}", lambda: _find_chat(client, target), status)
-            # get_entity() is typed as possibly returning a list (it does for list input); we pass one identifier, so it is one entity.
-            chats = [entity[0] if isinstance(entity, list) else entity]
+        if selectors:
+            for selector in selectors:
+                # Numeric chat_id or @username/invite-style identifier - get_entity() resolves either.
+                try:
+                    target = int(selector)
+                except ValueError:
+                    target = selector
+                # Awaited right here, flood-wait retries included, so the lambda always sees this iteration's `target`.
+                entity = await _with_flood_retry(f"look up chat {selector!r}", lambda: _find_chat(client, target), status)
+                # get_entity() is typed as possibly returning a list (it does for list input); we pass one identifier, so it is one entity.
+                chats.append(entity[0] if isinstance(entity, list) else entity)
         else:
             logger.warning(
                 "No --chat given - backfilling EVERY chat you're in."
@@ -868,8 +876,9 @@ def main() -> None:
     parser.add_argument(
         "--chat",
         metavar="ID_OR_USERNAME",
+        action="append",
         default=None,
-        help="Backfill only this chat (numeric chat ID or @username). Omit to backfill every chat you're in.",
+        help="Backfill only this chat (numeric chat ID or @username); repeat the option to name several. Omit to backfill every chat you're in.",
     )
     parser.add_argument(
         "--limit",

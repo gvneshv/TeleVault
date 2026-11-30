@@ -30,12 +30,12 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from math import ceil
 
 from fastapi import APIRouter, HTTPException, Depends, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import text as sql_text
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import ProgrammingError
@@ -57,6 +57,7 @@ from api.schemas import BackfillChatsOut
 from db.read_queries import get_backfill_history as fetch_backfill_history, get_blocked_chats, get_sender_display_names
 from utils.atomic_write import atomic_write_json
 from utils.security import DecodedAccessToken
+from utils.validation import BACKFILL_CHAT_SELECTOR_MAX_LENGTH, BACKFILL_CHATS_MAX_COUNT
 from utils.worker_paths import backfill_status_path, heartbeat_path
 
 router = APIRouter(prefix="/backfill", tags=["backfill"])
@@ -71,7 +72,12 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
 
 class BackfillStartRequest(BaseModel):
-    chat: str | None = None
+    # One chat (kept for scripts and older clients) and/or several: the web UI's picker sends `chats`.
+    # Neither = every chat of the account.
+    chat: str | None = Field(default=None, max_length=BACKFILL_CHAT_SELECTOR_MAX_LENGTH)
+    chats: list[Annotated[str, Field(min_length=1, max_length=BACKFILL_CHAT_SELECTOR_MAX_LENGTH)]] = Field(
+        default_factory=list, max_length=BACKFILL_CHATS_MAX_COUNT
+    )
     limit: int | None = None
     # Re-walk every chat from its first message instead of resuming after its marker (backfill.py --full).
     # It is how the files of messages archived before media archiving get recorded; heavier on Telegram's API, hence off by default.
@@ -159,8 +165,9 @@ def start_backfill(
         )
     # Only the id goes on the command line - the Telegram session itself is read from the control DB by the worker (see utils/account.py).
     cmd = [sys.executable, str(_REPO_ROOT / "backfill.py"), "--user-id", str(user_id)]
-    if body.chat:
-        cmd += ["--chat", body.chat]
+    # `chat` and `chats` merged, in the order given, each chat once (backfill.py would only look the same chat up twice).
+    for selector in dict.fromkeys(([body.chat] if body.chat else []) + body.chats):
+        cmd += ["--chat", selector]
     if body.limit:
         cmd += ["--limit", str(body.limit)]
     if body.full:

@@ -135,7 +135,7 @@ def telegram(archive, monkeypatch, tmp_path):
 
     monkeypatch.setattr(backfill, "_sleep_unless_cancelled", record_sleep)
 
-    def go(history: dict[int, list], chat_selector: str | None = None, *, force_full: bool = False, setup=None, channels: frozenset[int] = frozenset(), mode: str = "all"):
+    def go(history: dict[int, list], chat_selector: str | list[str] | None = None, *, force_full: bool = False, setup=None, channels: frozenset[int] = frozenset(), mode: str = "all"):
         """Run a whole backfill. `setup(fake)` may inject flood waits or hooks before it starts."""
         fake = FakeTelegram(history, channels)
         if setup:

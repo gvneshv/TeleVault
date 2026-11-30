@@ -134,6 +134,15 @@ SEARCH_QUERY_MAX_LENGTH = 200  # message-text substring search; the pg_trgm scan
 CHAT_IDS_MAX_COUNT = 500  # how many chats one request may filter on
 DATE_PARAM_MAX_LENGTH = 64  # an ISO 8601 timestamp with offset is ~32 characters
 
+# --- Backfill ----------------------------------------------------------------------------------------------------------
+
+# A chat given to backfill.py: a numeric id (at most 20 characters with its sign), an @username (32 + "@") or an invite-style link.
+# web/js/views/backfill.js only ever sends numeric ids from its picker.
+BACKFILL_CHAT_SELECTOR_MAX_LENGTH = 128
+# How many chats one backfill may name.
+# Each one becomes a `--chat` argument of the subprocess, so the bound also keeps the command line far below the OS limit (about 32 000 characters on Windows).
+BACKFILL_CHATS_MAX_COUNT = CHAT_IDS_MAX_COUNT
+
 
 def username_problem(username: str) -> str | None:
     """
