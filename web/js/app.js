@@ -118,6 +118,39 @@ function initNavCollapse() {
   document.addEventListener("televault:langchange", applyNavState);
 }
 
+/** True when this page load is a reload of the page (F5, Ctrl+R), not a first visit, a link or a bookmark. */
+function wasReloaded() {
+  try {
+    return performance.getEntriesByType("navigation")[0]?.type === "reload";
+  } catch {
+    return false;
+  }
+}
+
+// The tabs worth coming back to after a reload.
+// "admin" is left out: its tab is added after the account is known, so it cannot be shown yet.
+const RESTORABLE_VIEWS = ["chats", "stats", "health", "backfill", "settings"];
+const VIEW_KEY = "televault:view";
+
+/** Remember the open tab for this browser tab only (sessionStorage), so a reload can come back to it.
+ *  Storage may be blocked: then nothing is remembered. */
+function rememberView(viewName) {
+  try {
+    sessionStorage.setItem(VIEW_KEY, viewName);
+  } catch {
+    /* no storage: a reload simply lands on Chats */
+  }
+}
+
+function recallView() {
+  try {
+    const name = sessionStorage.getItem(VIEW_KEY);
+    return RESTORABLE_VIEWS.includes(name) ? name : null;
+  } catch {
+    return null;
+  }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   renderIcons();
   initNavCollapse();
@@ -142,6 +175,8 @@ document.addEventListener("DOMContentLoaded", () => {
         link.removeAttribute("aria-current");
       }
     });
+
+    rememberView(viewName);
 
     // The chat view pads and scrolls its own panes, so the pane around it drops its padding and footer (CSS reads this attribute).
     const main = document.querySelector(".app-main");
@@ -227,9 +262,18 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   // Default view on load.
+  // A RELOAD (F5) starts from a clean address:
+  // the "#/chats/<id>/m/<id>" a click left behind would otherwise throw the person back into that chat on every refresh, whichever tab they were on.
+  // A pasted link or a bookmark is a normal navigation and keeps its route.
+  // The tab that was open is put back instead (remembered per browser tab, see rememberView()).
+  const reloaded = wasReloaded();
+  if (reloaded && location.hash)
+    history.replaceState(null, "", location.pathname + location.search);
   // The chat view is started first so a chat route already in the address bar is opened right away.
   initChatView();
   showView("chats");
+  const remembered = reloaded ? recallView() : null;
+  if (remembered && remembered !== "chats") showView(remembered);
 
   // A chat route (a pasted link, the Back button) while another tab is open brings the Chats tab forward.
   // Guarded so a click inside the chat view itself - which also changes the hash - is not treated as a tab switch (and so does not trigger a refresh).

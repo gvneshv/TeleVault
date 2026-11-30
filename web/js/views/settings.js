@@ -39,6 +39,7 @@
 import { t, getCurrentLang } from "../i18n.js";
 import { escapeHtml } from "../lib/dom.js";
 import { formatBytes } from "../lib/media-view.js";
+import { curveLoaderMarkup, startCurveLoaders } from "../lib/curve-loader.js";
 import { apiFetch } from "../lib/auth.js";
 import { describeError, describeSessionError } from "../lib/errors.js";
 import { archiveFixLink } from "../lib/archive-error.js";
@@ -137,6 +138,12 @@ const settingsViewState = {
     // The answer of GET /api/media/usage (stored_bytes, limit_bytes, counts, ...), or null when not loaded / failed.
     // Never blocks the ticks.
     usage: null,
+    // Is the account's archiver running? "running" | "stopped" | null (not known).
+    // Only a running archiver saves files, and Settings says so.
+    archiver: null,
+    // True while the "Stop saving" request runs, and how many files it took out of the queue ({n}) afterwards - a one-line result like `retried`.
+    stopping: false,
+    stopped: null,
     // True while the "Try again" request runs, and its one-line result ({requeued}) afterwards.
     retrying: false,
     retried: null,
@@ -410,6 +417,7 @@ function renderRoot(root) {
   attachFilesHandlers(root);
   attachDataHandlers(root);
   attachDevicesHandlers(root);
+  startCurveLoaders(root);
 }
 
 /** Put an error response into the blocklist card: translated, and with the "create your archive" link when that is what is missing. */
@@ -1460,6 +1468,27 @@ function renderFilesUsage() {
         max: formatBytes(u.max_file_bytes),
       }),
     );
+  const waiting = u.counts.pending || 0;
+  const working = waiting > 0 && s.archiver === "running";
+  // "Is it over?" has an answer even when some files failed: nothing is waiting any more.
+  const done =
+    waiting === 0 && u.stored_files + refused > 0
+      ? `<p class="settings-help" role="status">${escapeHtml(t(refused ? "settings.filesDoneRefused" : "settings.filesDone"))}</p>`
+      : "";
+  const counts = `<p class="settings-help${working ? " files-progress__text" : ""}">${escapeHtml(lines.join(" "))}</p>`;
+  const progress = working
+    ? `<div class="files-progress">${curveLoaderMarkup(t("settings.filesLoaderLabel"))}<div>${counts}<p class="settings-help files-progress__text">${escapeHtml(t("settings.filesProgress"))}</p></div></div>`
+    : counts;
+  const stopped =
+    s.stopped !== null
+      ? `<p class="settings-help retention-notice" role="status">${escapeHtml(fill(t("settings.filesStopped"), { n: s.stopped }))}</p>`
+      : "";
+  const stop = waiting
+    ? `<div class="settings-actions">
+        <button type="button" id="files-stop" class="modal__btn" ${s.stopping ? "disabled" : ""}>${t(s.stopping ? "settings.filesStopping" : "settings.filesStop")}</button>
+      </div>
+      <p class="settings-help">${t("settings.filesStopHelp")}</p>`
+    : "";
   const retried =
     s.retried !== null
       ? `<p class="settings-help retention-notice" role="status">${escapeHtml(fill(t("settings.filesRetried"), { n: s.retried }))}</p>`
@@ -1476,10 +1505,22 @@ function renderFilesUsage() {
         <div class="files-usage__fill" style="width:${percent}%"></div>
       </div>
       <p class="settings-help">${escapeHtml(label)}</p>
-      <p class="settings-help">${escapeHtml(lines.join(" "))}</p>
+      ${progress}
+      ${done}
+      ${stopped}
+      ${stop}
       ${retried}
       ${retry}
     </div>`;
+}
+
+/** Who saves the files, and whether that is happening: a one-line note, framed as a warning when the archiver is stopped.
+ *  Empty while unknown. */
+function renderFilesArchiver() {
+  const archiver = settingsViewState.files.archiver;
+  if (!archiver) return '<div id="files-archiver"></div>';
+  const stopped = archiver === "stopped";
+  return `<p class="files-archiver${stopped ? " files-archiver--stopped" : ""}" id="files-archiver" role="${stopped ? "alert" : "note"}">${escapeHtml(t(stopped ? "settings.filesArchiverOff" : "settings.filesArchiverOn"))}</p>`;
 }
 
 function renderFilesCard() {
@@ -1521,6 +1562,7 @@ function renderFilesCard() {
     <section class="settings-card settings-card--files" id="files-card">
       <h2>${t("settings.filesTitle")}</h2>
       <p class="settings-help">${t("settings.filesIntro")}</p>
+      ${renderFilesArchiver()}
       ${error}
       ${body}
     </section>
@@ -1559,37 +1601,64 @@ async function loadFiles(root) {
   await loadFilesUsage(root);
 }
 
-/** The disk numbers are a nicety: a failure here just leaves the bar out (the ticks above keep working). */
-async function loadFilesUsage(root) {
+/**
+ * The disk numbers and the archiver's state.
+ * A nicety: a failure just leaves the bar (or the note) out, the ticks above keep working.
+ * `quiet` = a periodic refresh: only the usage block and the archiver note are replaced, never the whole page,
+ * so a field the person is typing in (the blocklist, an ignore rule) keeps its text and focus.
+ */
+async function loadFilesUsage(root, { quiet = false } = {}) {
   const s = settingsViewState.files;
-  try {
-    const res = await apiFetch("/api/media/usage");
-    s.usage = res.ok ? await res.json() : null;
-  } catch {
-    s.usage = null;
-  }
-  renderRoot(root);
+  const [usage, archiver] = await Promise.all([
+    apiFetch("/api/media/usage")
+      .then(async (res) => (res.ok ? await res.json() : null))
+      .catch(() => null),
+    apiFetch("/api/telethon/status")
+      .then(async (res) =>
+        res.ok ? ((await res.json()).running ? "running" : "stopped") : null,
+      )
+      .catch(() => null),
+  ]);
+  s.usage = usage;
+  // A failed status request keeps the last known answer, like the sidebar button does.
+  if (archiver) s.archiver = archiver;
+  if (quiet) patchFilesCard(root);
+  else renderRoot(root);
 }
 
-function attachFilesHandlers(root) {
+/** Redraw only the parts of the Files card that change by themselves (see loadFilesUsage).
+ *  Falls back to a full draw when the card is not there yet. */
+function patchFilesCard(root) {
+  const usage = root.querySelector(".files-usage");
+  const note = root.querySelector("#files-archiver");
+  const html = renderFilesUsage();
+  if (!note || (!usage && html)) {
+    renderRoot(root);
+    return;
+  }
+  note.outerHTML = renderFilesArchiver();
+  if (usage) {
+    if (html) usage.outerHTML = html;
+    else usage.remove();
+  }
+  attachFilesQueueHandlers(root);
+  startCurveLoaders(root);
+}
+
+/** How often the Files card re-reads the numbers while the Settings tab is open.
+ *  Files arrive slowly (one at a time with a pause), so this is plenty. */
+const FILES_REFRESH_MS = 30000;
+
+/** The two buttons inside the usage block ("Try again", "Stop saving"); split out because that block is redrawn on its own (patchFilesCard). */
+function attachFilesQueueHandlers(root) {
   const s = settingsViewState.files;
-  // Ticking only edits the form; nothing is saved (or re-rendered, so focus stays) until "Save".
-  root.querySelectorAll(".files-kind").forEach((box) =>
-    box.addEventListener("change", (e) => {
-      s.form[e.target.dataset.kind] = e.target.checked;
-      s.notice = null;
-      renderRoot(root);
-      root
-        .querySelector(`.files-kind[data-kind="${e.target.dataset.kind}"]`)
-        ?.focus();
-    }),
-  );
   document
     .getElementById("files-retry")
     ?.addEventListener("click", async () => {
       if (s.retrying) return;
       s.retrying = true;
       s.retried = null;
+      s.stopped = null;
       s.error = null;
       renderRoot(root);
       try {
@@ -1606,6 +1675,39 @@ function attachFilesHandlers(root) {
       s.retrying = false;
       await loadFilesUsage(root);
     });
+  document.getElementById("files-stop")?.addEventListener("click", async () => {
+    if (s.stopping) return;
+    s.stopping = true;
+    s.stopped = null;
+    s.retried = null;
+    s.error = null;
+    renderRoot(root);
+    try {
+      const res = await apiFetch("/api/media/stop", { method: "POST" });
+      if (res.ok) s.stopped = (await res.json()).stopped;
+      else await failFiles(res);
+    } catch {
+      s.error = t("common.error");
+    }
+    s.stopping = false;
+    await loadFilesUsage(root);
+  });
+}
+
+function attachFilesHandlers(root) {
+  const s = settingsViewState.files;
+  // Ticking only edits the form; nothing is saved (or re-rendered, so focus stays) until "Save".
+  root.querySelectorAll(".files-kind").forEach((box) =>
+    box.addEventListener("change", (e) => {
+      s.form[e.target.dataset.kind] = e.target.checked;
+      s.notice = null;
+      renderRoot(root);
+      root
+        .querySelector(`.files-kind[data-kind="${e.target.dataset.kind}"]`)
+        ?.focus();
+    }),
+  );
+  attachFilesQueueHandlers(root);
   document.getElementById("files-save")?.addEventListener("click", async () => {
     if (s.busy) return;
     s.busy = true;
@@ -1647,12 +1749,37 @@ function initSettingsView() {
   loadIgnoreRules(root);
   loadRetention(root);
   loadFiles(root);
+  // Keep the file counts moving without a page refresh.
+  // Nothing runs while the tab is hidden or another tab is open, and a request of the card's own (save, retry, stop) is never overlapped.
+  setInterval(() => {
+    const s = settingsViewState.files;
+    const visible = !document.hidden && !root.closest(".app-view")?.hidden;
+    if (
+      !visible ||
+      s.policy === null ||
+      s.busy ||
+      s.retrying ||
+      s.stopping ||
+      s.loading
+    )
+      return;
+    loadFilesUsage(root, { quiet: true });
+  }, FILES_REFRESH_MS);
 }
 
 export { initSettingsView };
 
 // A chat was blocked or unblocked from the chat view while this page was already loaded: re-read the list instead of showing a stale one.
 // Skipped while a request of this page is in flight - that request reloads the list itself, and its own event would otherwise cause a pointless second load.
+// The archiver was started or stopped (sidebar button): the Files card says whether files can be saved, so it follows at once instead of waiting for its refresh.
+document.addEventListener("televault:archiverchange", (event) => {
+  const s = settingsViewState.files;
+  const root = document.getElementById("settings-root");
+  if (!settingsViewState.initialized || !root) return;
+  s.archiver = event.detail?.running ? "running" : "stopped";
+  patchFilesCard(root);
+});
+
 document.addEventListener("televault:blocklistchanged", () => {
   if (!settingsViewState.initialized) return;
   const root = document.getElementById("settings-root");

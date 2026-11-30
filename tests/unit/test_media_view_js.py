@@ -23,7 +23,7 @@ const cases = JSON.parse(process.argv[2]);
 const out = {};
 for (const lang of ["en", "uk"]) {
   setLang(lang);
-  out[lang] = { boxes: cases.map((m) => renderMediaBlock(m)), sizes: [0, 999, 1500, 12000, 2500000, 3.2e9, -1, null].map(formatBytes) };
+  out[lang] = { boxes: cases.map((m) => renderMediaBlock(m)), sizes: [0, 999, 1500, 12000, 2500000, 3.2e9, -1, null].map(formatBytes), more: [10737418240, 1e10, 999960, 12345678, 104857600].map(formatBytes) };
 }
 process.stdout.write(JSON.stringify(out));
 """
@@ -104,3 +104,11 @@ def test_sizes_are_decimal_and_translated(js_dir):
     out = run(js_dir, [])
     assert out["en"]["sizes"] == ["0 B", "999 B", "1.5 KB", "12 KB", "2.5 MB", "3.2 GB", "", ""]
     assert out["uk"]["sizes"][2] == "1.5 КБ"
+
+
+def test_sizes_keep_one_decimal_so_a_10_gib_limit_reads_10_7_not_11(js_dir):
+    """10 GiB is 10.74 GB.
+    Rounding to a whole number from 10 up printed "11 GB" for a limit the owner had typed as 10; now the real figure shows."""
+    out = run(js_dir, [])
+    assert out["en"]["more"] == ["10.7 GB", "10 GB", "1 MB", "12.3 MB", "104.9 MB"]
+    assert out["uk"]["more"][0] == "10.7 ГБ"

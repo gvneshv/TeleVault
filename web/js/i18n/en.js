@@ -57,8 +57,7 @@ export const en = {
   "media.loading": "Loading...",
   "media.loadFailed": "Could not load the file. Press the button to try again.",
   "media.status.pending": "waiting to be saved",
-  "media.status.skipped":
-    "not saved (this kind of file is switched off in Settings)",
+  "media.status.skipped": "not saved (switched off or stopped in Settings)",
   "media.status.too_large": "too large to save",
   "media.status.disk_full": "not saved: the storage limit was reached",
   "media.status.unavailable": "no longer available on Telegram",
@@ -161,9 +160,15 @@ export const en = {
   "backfill.chatGroupGroups": "Groups",
   "backfill.chatGroupChannels": "Channels",
   "backfill.chatHint":
-    'Your own names are shown for people you labelled. Blocked chats are not listed. A chat you joined in the last few hours may not be listed yet - "All chats" includes it.',
+    'Tick one or more chats, or leave "All chats" ticked. Your own names are shown for people you labelled. Blocked chats are not listed. A chat you joined in the last few hours may not be listed yet - "All chats" includes it.',
   "backfill.chatHintUnavailable":
     'The list of your chats appears a minute or so after the live archiver starts, and only for an archiver that has run since this update. Until then only "All chats" can be chosen.',
+  "backfill.chatSelected": "Selected: {n}",
+  "backfill.chatFilter": "Search chats…",
+  "backfill.finishedQuick":
+    "The backfill has finished - it was too quick for a progress bar. The new run is the first line of the history below.",
+  "backfill.finishedQuickError":
+    "The backfill ended with an error before a progress bar could be shown. See the history below and the log.",
   "backfill.limitLabel": "Message limit per chat (optional)",
   "backfill.limitPlaceholder": "e.g. 500",
   "backfill.confirmStart": "Start",
@@ -354,6 +359,22 @@ export const en = {
     "{n} files that were held back will now be downloaded.",
   "settings.filesSavedSkipped":
     "{n} files that were waiting will not be downloaded.",
+  "settings.filesArchiverOn":
+    "Files are saved by the archiver, one at a time and slowly, and only while the archiver is running. It is running now.",
+  "settings.filesArchiverOff":
+    "The archiver is stopped, so no files are being saved. Start it with the button in the sidebar; files that are waiting are saved after it starts.",
+  "settings.filesProgress":
+    "Saving files in the background. This page updates by itself about every 30 seconds.",
+  "settings.filesLoaderLabel": "Saving files",
+  "settings.filesDone": "Finished: no file is waiting any more.",
+  "settings.filesDoneRefused":
+    "Finished: no file is waiting any more, but some could not be saved (see above).",
+  "settings.filesStop": "Stop saving",
+  "settings.filesStopping": "Stopping…",
+  "settings.filesStopHelp":
+    "Takes the waiting files out of the queue. A file that is being downloaded right now still finishes. To queue them again, press Save below.",
+  "settings.filesStopped":
+    "{n} waiting files were taken out of the queue. Press Save to queue them again.",
   "settings.dataTitle": "Delete all stored data",
   "settings.dataIntro":
     "Empties the archive: every stored message (with edit history and deleted-message copies), every chat and the people seen. Kept: the list of chats not archived, your own names for people, and which account this archive belongs to. Messages that arrive later are stored again as usual. This cannot be undone. It does not delete your TeleVault account.",

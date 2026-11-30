@@ -112,10 +112,13 @@
  * and js/lib/call-labels.js (call messages such as "[Voice call · 35 sec]" are translated when shown);
  * changed js/views/chat-view.js, js/views/settings.js (disk usage bar, counts and a "Try again" button in the Files card), css/base.css and i18n/{en,uk}.js.
  * Both new files are in SHELL_FILES below.
+ * v67 (files progress, multi-chat backfill, reload and "latest" fixes): ADDED js/lib/curve-loader.js (the animated mark in Settings -> Files); in SHELL_FILES below.
+ * Changed js/app.js (a reload drops the chat route from the address and returns to the open tab), js/archiver-toggle.js (announces start/stop),
+ * js/lib/media-view.js (sizes with one decimal), js/views/{settings,backfill,chat-view}.js, css/base.css and i18n/{en,uk}.js.
  * The four woff2 files are precached so the UI keeps its typefaces offline; the OFL-*.txt license texts next to them are not (nothing in the UI loads them).
  */
 
-const CACHE_NAME = "televault-shell-v66";
+const CACHE_NAME = "televault-shell-v67";
 const SHELL_FILES = [
   "/",
   "/index.html",
@@ -143,6 +146,7 @@ const SHELL_FILES = [
   "/js/lib/icons.js",
   "/js/lib/media-view.js",
   "/js/lib/call-labels.js",
+  "/js/lib/curve-loader.js",
   "/js/lib/router.js",
   "/js/archiver-toggle.js",
   "/js/page-icons.js",

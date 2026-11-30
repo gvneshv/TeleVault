@@ -41,8 +41,10 @@ const cache = new Map();
 /** Ids being fetched right now, so a redraw during a download does not start a second one. */
 const inFlight = new Map();
 
-/** "1.4 MB".
- *  Decimal units, like the rest of the UI and Telegram itself. */
+/** "1.4 MB", "10.7 GB", "12 KB".
+ *  Decimal units, like the rest of the UI and Telegram itself.
+ *  One decimal at every size, dropped when it is a zero: rounding to a whole number from 10 up made a 10 GiB limit read "11 GB",
+ *  which matches neither the ".env" value the owner typed nor the real 10.7 GB. */
 function formatBytes(n) {
   if (typeof n !== "number" || !Number.isFinite(n) || n < 0) return "";
   const units = ["B", "KB", "MB", "GB"];
@@ -52,8 +54,12 @@ function formatBytes(n) {
     value /= 1000;
     i += 1;
   }
-  const text =
-    i === 0 || value >= 10 ? String(Math.round(value)) : value.toFixed(1);
+  let text = i === 0 ? Math.round(value) : Number(value.toFixed(1));
+  // 999.96 KB rounds to "1000": carry it into the next unit instead of printing it.
+  if (text >= 1000 && i < units.length - 1) {
+    text = Number((text / 1000).toFixed(1));
+    i += 1;
+  }
   return `${text} ${t("media.unit." + units[i])}`;
 }
 

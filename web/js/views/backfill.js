@@ -62,6 +62,19 @@ const backfillViewState = {
   awaitingStartAt: null,
   // The chat picker's data (GET /api/backfill/chats), fetched each time the start dialog opens.
   chatChoices: { available: false, updated_at: null, chats: [] },
+  // The chats ticked in the start dialog, as id strings.
+  // EMPTY = every chat (the "All chats" tick). Kept here so a language switch, which redraws the dialog, does not lose the choice.
+  chatSelection: new Set(),
+  // Id of the run the status file described when Start was pressed.
+  // A different id afterwards means the file now describes the NEW run -
+  // the only reliable way to tell "my run already finished" from "that is still the previous run's leftover state".
+  startedFrom: null,
+  // The id of the run the status file described at the last draw.
+  lastRunId: null,
+  // History must be re-read as soon as possible (a run was started, or ended without a "running" draw in between).
+  historyStale: false,
+  // How a run that was over before a progress bar could appear ended ("completed" | "cancelled" | "error"), for the one-line note; null = none.
+  quickFinish: null,
 };
 
 // This backend emits UTC timestamps in two shapes: SQLite's CURRENT_TIMESTAMP default ("YYYY-MM-DD HH:MM:SS", no offset - used for backfill_runs rows)
@@ -140,6 +153,14 @@ function renderTelethonStatus() {
       <span>${label}${blocked ? ` ${t("backfill.blockedNote")}` : ""}</span>
     </div>
   `;
+}
+
+/** One line for a run that was over before a progress bar could appear: without it a quick backfill looks like nothing happened.
+ *  Empty otherwise. */
+function renderQuickFinish(status) {
+  const how = backfillViewState.quickFinish;
+  if (!how || status.state === "running") return "";
+  return `<p class="backfill-quick-note" role="status">${escapeHtml(t(how === "error" ? "backfill.finishedQuickError" : "backfill.finishedQuick"))}</p>`;
 }
 
 function renderProgress(status) {
@@ -232,11 +253,12 @@ function renderModal() {
         <h2>${t("backfill.confirmTitle")}</h2>
         ${running ? `<div class="modal__warning">${t("backfill.warningConnectionOn")}</div>` : ""}
         <p>${t("backfill.confirmBody")}</p>
-        <div class="modal__field">
-          <label for="backfill-chat-input">${t("backfill.chatLabel")}</label>
-          <select id="backfill-chat-input" class="blocklist-select">${renderChatOptions(backfillViewState.chatChoices)}</select>
-          <span>${t(backfillViewState.chatChoices.available ? "backfill.chatHint" : "backfill.chatHintUnavailable")}</span>
-        </div>
+        <fieldset class="backfill-chats">
+          <legend>${t("backfill.chatLabel")}</legend>
+          ${renderChatPicker(backfillViewState.chatChoices)}
+          <p class="backfill-chats__count" id="backfill-chat-count"></p>
+          <p class="backfill-chats__count">${t(backfillViewState.chatChoices.available ? "backfill.chatHint" : "backfill.chatHintUnavailable")}</p>
+        </fieldset>
         <div class="modal__field">
           <label for="backfill-limit-input">${t("backfill.limitLabel")}</label>
           <input id="backfill-limit-input" type="number" min="1" placeholder="${t("backfill.limitPlaceholder")}" />
@@ -293,8 +315,12 @@ async function fetchBackfillChats() {
   }
 }
 
-/** <option>/<optgroup> markup for the chat picker: "All chats" first, then private chats, groups and channels (the server sorts by name). */
-function renderChatOptions(choices) {
+/**
+ * The chat picker of the start dialog: a scrollable list of ticks, "All chats" first, then private chats, groups and channels (the server sorts by name).
+ * Ticking nothing is the same as "All chats" - that line is ticked for you, and ticking any chat untick it (wireChatPicker keeps the two in step).
+ */
+function renderChatPicker(choices) {
+  const selected = backfillViewState.chatSelection;
   const groups = [
     ["private", "backfill.chatGroupPrivate"],
     ["group", "backfill.chatGroupGroups"],
@@ -302,23 +328,78 @@ function renderChatOptions(choices) {
   ];
   const kindOf = (chat) =>
     chat.chat_type === "supergroup" ? "group" : chat.chat_type;
-  const optionsFor = (kind) =>
+  const rowsFor = (kind) =>
     choices.chats
       .filter((chat) => kindOf(chat) === kind)
-      .map(
-        (chat) =>
-          `<option value="${Number(chat.chat_id)}">${escapeHtml(chat.name ?? String(chat.chat_id))}</option>`,
-      )
+      .map((chat) => {
+        const id = String(Number(chat.chat_id));
+        const name = chat.name ?? id;
+        return `<label data-name="${escapeHtml(name.toLowerCase())}"><input type="checkbox" class="backfill-chat" value="${id}" ${selected.has(id) ? "checked" : ""}><span>${escapeHtml(name)}</span></label>`;
+      })
       .join("");
   const grouped = groups
-    .map(([kind, labelKey]) => [labelKey, optionsFor(kind)])
-    .filter(([, options]) => options)
+    .map(([kind, labelKey]) => [labelKey, rowsFor(kind)])
+    .filter(([, rows]) => rows)
     .map(
-      ([labelKey, options]) =>
-        `<optgroup label="${escapeHtml(t(labelKey))}">${options}</optgroup>`,
+      ([labelKey, rows]) =>
+        `<div class="backfill-chats__group" role="presentation">${escapeHtml(t(labelKey))}</div>${rows}`,
     )
     .join("");
-  return `<option value="">${escapeHtml(t("backfill.chatAll"))}</option>${grouped}`;
+  const filter = choices.chats.length
+    ? `<input type="search" class="backfill-chats__filter" id="backfill-chat-filter" placeholder="${escapeHtml(t("backfill.chatFilter"))}" autocomplete="off">`
+    : "";
+  return `${filter}
+    <div class="backfill-chats__box">
+      <label><input type="checkbox" id="backfill-chat-all" ${selected.size === 0 ? "checked" : ""}><span>${escapeHtml(t("backfill.chatAll"))}</span></label>
+      ${grouped}
+    </div>`;
+}
+
+/** Make the picker's ticks work together, and keep the choice in backfillViewState.chatSelection. @param {ParentNode} scope */
+function wireChatPicker(scope) {
+  const selected = backfillViewState.chatSelection;
+  const all = /** @type {HTMLInputElement | null} */ (
+    scope.querySelector("#backfill-chat-all")
+  );
+  if (!all) return;
+  const boxes = /** @type {HTMLInputElement[]} */ ([
+    ...scope.querySelectorAll(".backfill-chat"),
+  ]);
+  const count = scope.querySelector("#backfill-chat-count");
+  const sync = () => {
+    // Nothing ticked can only mean "everything": the line cannot be unticked by hand.
+    all.checked = selected.size === 0;
+    if (count)
+      count.textContent = selected.size
+        ? t("backfill.chatSelected").replace("{n}", String(selected.size))
+        : "";
+  };
+  all.addEventListener("change", () => {
+    selected.clear();
+    boxes.forEach((box) => (box.checked = false));
+    sync();
+  });
+  boxes.forEach((box) =>
+    box.addEventListener("change", () => {
+      if (box.checked) selected.add(box.value);
+      else selected.delete(box.value);
+      sync();
+    }),
+  );
+  // Hiding a row never unticks it: a chat ticked, then filtered out of sight, is still part of the run (the counter says how many).
+  scope
+    .querySelector("#backfill-chat-filter")
+    ?.addEventListener("input", (e) => {
+      const needle = /** @type {HTMLInputElement} */ (e.target).value
+        .trim()
+        .toLowerCase();
+      scope
+        .querySelectorAll(".backfill-chats__box label[data-name]")
+        .forEach((row) => {
+          row.hidden = needle !== "" && !row.dataset.name?.includes(needle);
+        });
+    });
+  sync();
 }
 
 async function fetchBackfillHistory(page = 1) {
@@ -368,7 +449,22 @@ async function loadHistoryPage(page) {
     }
   } finally {
     backfillViewState.historyFetchInFlight = false;
+    // A run started or ended while this read was in flight, so what it returned may predate the new row: read again, from page 1 where the new row is.
+    if (backfillViewState.historyStale) {
+      backfillViewState.historyStale = false;
+      loadHistoryPage(1);
+    }
   }
+}
+
+/** Re-read the history now (page 1: runs are listed newest first), or right after the read that is running. */
+function refreshHistoryNow() {
+  if (backfillViewState.historyFetchInFlight) {
+    backfillViewState.historyStale = true;
+    return;
+  }
+  backfillViewState.historyEverFetched = true;
+  loadHistoryPage(1);
 }
 
 async function refreshTelethonStatusRow() {
@@ -390,10 +486,21 @@ function startTelethonPolling() {
 async function openModal(root) {
   // Before the dialog is drawn, so it never shows a picker that fills in a moment later.
   backfillViewState.chatChoices = await fetchBackfillChats();
+  // A chat ticked earlier may have left the list (blocked since, or the list is not available any more): drop it, so it is never sent unseen.
+  const offered = new Set(
+    backfillViewState.chatChoices.chats.map((chat) =>
+      String(Number(chat.chat_id)),
+    ),
+  );
+  backfillViewState.chatSelection = new Set(
+    [...backfillViewState.chatSelection].filter((id) => offered.has(id)),
+  );
   backfillViewState.modalOpen = true;
   await renderRoot(root);
 
   const overlay = document.getElementById("backfill-modal-overlay");
+  if (!overlay) return;
+  wireChatPicker(overlay);
   document
     .getElementById("backfill-modal-cancel")
     .addEventListener("click", () => {
@@ -409,9 +516,8 @@ async function openModal(root) {
   document
     .getElementById("backfill-modal-confirm")
     .addEventListener("click", async () => {
-      // "" is the "All chats" entry; anything else is a chat id from the picker.
-      const chat =
-        document.getElementById("backfill-chat-input").value.trim() || null;
+      // Empty = "All chats"; otherwise the ids ticked in the picker.
+      const chats = [...backfillViewState.chatSelection];
       const limit =
         document.getElementById("backfill-limit-input").value || null;
       // "all" | "text" | "media" - the server rejects anything else.
@@ -422,7 +528,7 @@ async function openModal(root) {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            chat,
+            chats,
             limit: limit ? Number(limit) : null,
             mode,
           }),
@@ -454,6 +560,10 @@ async function openModal(root) {
         // that stale read looks indistinguishable from "this new run already finished" and wrongly clears the poll timer we're about to start.
         backfillViewState.awaitingStart = true;
         backfillViewState.awaitingStartAt = Date.now();
+        // What the status file said before this run: if it says something else later, the file belongs to the new run (see renderRoot).
+        backfillViewState.startedFrom = backfillViewState.lastRunId;
+        backfillViewState.quickFinish = null;
+        backfillViewState.chatSelection = new Set();
         startPolling(root);
       }
       await renderRoot(root);
@@ -485,6 +595,7 @@ async function renderRoot(root) {
       ${t("backfill.startButton")}
     </button>
     ${renderProgress(status)}
+    ${renderQuickFinish(status)}
     <h2 class="stats-section-title backfill-history-title">${t("backfill.historyTitle")}</h2>
     <div id="backfill-history-root">${backfillViewState.historyHtml ?? t("common.loading")}</div>
     ${backfillViewState.modalOpen ? renderModal() : ""}
@@ -514,6 +625,37 @@ async function renderRoot(root) {
   // and this render may be reusing backfillViewState.historyHtml from a previous fetch
   // (tab revisit, language switch, etc.) rather than going through the fresh-fetch path below.
   attachHistoryPagination(backfillViewState.historyData);
+
+  // The status file already describes the run that was just started (a different run id than before Start), and it is over:
+  // the run was too quick for any poll to see it "running", so no progress bar was ever drawn and the "just finished" rule below would never fire.
+  const ownRunOver =
+    backfillViewState.awaitingStart &&
+    TERMINAL_STATES.has(status.state) &&
+    status.run_id != null &&
+    status.run_id !== backfillViewState.startedFrom;
+  if (ownRunOver) {
+    backfillViewState.awaitingStart = false;
+    backfillViewState.awaitingStartAt = null;
+    backfillViewState.quickFinish = status.state;
+    if (backfillViewState.pollTimer) {
+      clearInterval(backfillViewState.pollTimer);
+      backfillViewState.pollTimer = null;
+    }
+    refreshHistoryNow();
+  }
+  // A start that never produced a new run (the process refused, e.g. a cooldown it saw first) leaves the old terminal state in the file for good:
+  // stop waiting for it after the grace period instead of polling forever.
+  if (
+    !ownRunOver &&
+    backfillViewState.awaitingStart &&
+    TERMINAL_STATES.has(status.state) &&
+    Date.now() - backfillViewState.awaitingStartAt > AWAITING_START_TIMEOUT_MS
+  ) {
+    backfillViewState.awaitingStart = false;
+    backfillViewState.awaitingStartAt = null;
+  }
+  if (status.run_id != null) backfillViewState.lastRunId = status.run_id;
+  if (status.state === "running") backfillViewState.quickFinish = null;
 
   if (status.state === "running") {
     startPolling(root);

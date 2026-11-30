@@ -67,7 +67,16 @@ async function refreshStatus(button) {
   try {
     const res = await apiFetch("/api/telethon/status");
     const data = await res.json();
-    state.status = data.running ? "running" : "stopped";
+    const next = data.running ? "running" : "stopped";
+    const changed = next !== state.status;
+    state.status = next;
+    // Other views (Settings -> Files says whether files can be saved right now) follow the archiver without a poll of their own.
+    if (changed)
+      document.dispatchEvent(
+        new CustomEvent("televault:archiverchange", {
+          detail: { running: data.running },
+        }),
+      );
   } catch {
     // Leave state.status as whatever it last was rather than flipping to "unknown" on a single flaky request - a transient fetch failure
     // shouldn't make a running archiver look unreachable.

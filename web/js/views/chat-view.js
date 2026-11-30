@@ -109,6 +109,8 @@ const state = {
   messages: [],
   hasOlder: false,
   hasNewer: false,
+  /** True while the pane is scrolled well above its end: the "Latest messages" button is offered then too, not only after a jump into the past. */
+  scrolledAway: false,
   /** Internal id of the message to scroll to and outline, until it has been shown once. */
   anchorId: null,
   /** "loading" | "ready" | "error" | "networkError" | "none" (no chat selected). */
@@ -1276,16 +1278,42 @@ function renderConversation() {
   initMediaView(conversationRoot());
   el?.addEventListener("scroll", onScroll, { passive: true });
   el?.addEventListener("click", onMessageClick);
-  document.getElementById("cv-latest")?.addEventListener("click", () => {
-    location.hash = chatRouteHash(state.chat.chat_id);
-  });
+  document.getElementById("cv-latest")?.addEventListener("click", jumpToLatest);
+  state.scrolledAway = false;
   updateLatestButton();
 }
 
-/** "Latest" is offered whenever newer messages exist beyond what is loaded (the view was opened on a search hit or an older window). */
+/**
+ * How far above the end of the list (px, or one pane height if that is more) the pane has to be scrolled before "Latest messages" shows when nothing newer is missing.
+ * Close to the end the button would only cover the messages being read.
+ */
+const LATEST_SHOW_DISTANCE_PX = 600;
+
+/** "Latest" is offered when newer messages exist beyond what is loaded (the view was opened on a search hit or an older window),
+ *  and also whenever the reader has scrolled far up a chat that is loaded to its end. */
 function updateLatestButton() {
   const button = document.getElementById("cv-latest");
-  if (button) button.hidden = !state.hasNewer;
+  if (button) button.hidden = !(state.hasNewer || state.scrolledAway);
+}
+
+/**
+ * The button's action.
+ * Newer messages missing: go through the route, which loads the newest window (a hash set to the value it already has fires no event, so open it directly then).
+ * Everything loaded already: just scroll to the end - the route would be the same as the one in the address bar and do nothing.
+ */
+function jumpToLatest() {
+  if (!state.chat) return;
+  if (state.hasNewer) {
+    const target = chatRouteHash(state.chat.chat_id);
+    if (location.hash === target)
+      openRoute({ chatId: state.chat.chat_id, messageId: null });
+    else location.hash = target;
+    return;
+  }
+  const el = scroller();
+  if (!el) return;
+  const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  el.scrollTo({ top: el.scrollHeight, behavior: calm ? "auto" : "smooth" });
 }
 
 /** Redraw one message in place (its chip or detail changed), keeping the scroll position and keyboard focus. */
@@ -1722,6 +1750,13 @@ function fillIfShort() {
 function onScroll() {
   const el = scroller();
   if (!el) return;
+  const away =
+    el.scrollHeight - el.scrollTop - el.clientHeight >
+    Math.max(LATEST_SHOW_DISTANCE_PX, el.clientHeight);
+  if (away !== state.scrolledAway) {
+    state.scrolledAway = away;
+    updateLatestButton();
+  }
   if (el.scrollTop < SCROLL_LOAD_MARGIN && state.hasOlder) loadOlder();
   if (
     el.scrollHeight - el.scrollTop - el.clientHeight < SCROLL_LOAD_MARGIN &&
