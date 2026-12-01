@@ -116,9 +116,11 @@
  * Changed js/app.js (a reload drops the chat route from the address and returns to the open tab), js/archiver-toggle.js (announces start/stop),
  * js/lib/media-view.js (sizes with one decimal), js/views/{settings,backfill,chat-view}.js, css/base.css and i18n/{en,uk}.js.
  * The four woff2 files are precached so the UI keeps its typefaces offline; the OFL-*.txt license texts next to them are not (nothing in the UI loads them).
+ * v68 (small Files and backfill UI fixes): changed js/views/backfill.js (live "messages checked" line and a moving band on the progress bar while a run is going),
+ * css/base.css (no left stripe on the archiver note, spacing around "Stop saving"/"Try again", the moving band) and i18n/{en,uk}.js; no file added or removed.
  */
 
-const CACHE_NAME = "televault-shell-v67";
+const CACHE_NAME = "televault-shell-v68";
 const SHELL_FILES = [
   "/",
   "/index.html",

@@ -1619,7 +1619,6 @@ A plain note while the archiver runs; a framed warning when it is stopped, becau
   margin: 8px 0 12px;
   padding: 8px 12px;
   border: 1px solid var(--color-border);
-  border-left: 4px solid var(--color-ok);
   border-radius: var(--radius-sm);
   font-size: 12.5px;
   line-height: 1.45;
@@ -1749,6 +1748,12 @@ currentColor, so it follows the theme. */
    so it appears beneath the buttons with breathing room instead of pushing them down or sitting flush against them. */
 .settings-actions + .settings-error {
   margin: 14px 0 0;
+}
+
+/* Files card: "Stop saving" and "Try again" sit between two blocks of text (the counts above, the hint below).
+   Without their own margins the button touched the progress text above it (a flex row with no bottom margin) and the hint below it. */
+.files-usage .settings-actions {
+  margin: 14px 0 10px;
 }
 
 .settings-refresh-btn {
@@ -2434,6 +2439,36 @@ mark.legal-placeholder {
   transition: width 0.3s ease;
 }
 
+/* A light band sliding across the track while a run is going: the bar counts finished chats, so inside one long chat it does not move for minutes,
+   and this (with the message counter under it) shows the run is alive.
+   The page redraws every poll, which would restart the animation; backfill.js sets a negative animation-delay from the clock so each redraw continues the phase. */
+.progress-bar {
+  position: relative;
+}
+
+.progress-bar--running::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 35%;
+  background: linear-gradient(90deg, transparent, var(--color-ink-muted), transparent);
+  opacity: 0.35;
+  animation: progress-sheen 1.8s ease-in-out var(--sheen-phase, 0ms) infinite;
+}
+
+@keyframes progress-sheen {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(300%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress-bar--running::after {
+    display: none;
+  }
+}
+
 .backfill-progress__meta {
   display: flex;
   justify-content: space-between;
@@ -2443,6 +2478,13 @@ mark.legal-placeholder {
 }
 
 /* Shown only while the run is sitting out a Telegram rate limit (status.flood_wait_seconds), so a long wait does not look like a hang. */
+.backfill-progress__live {
+  margin-top: 6px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--color-ink-muted);
+}
+
 .backfill-progress__wait {
   font-size: 13px;
   color: var(--color-ink-muted);

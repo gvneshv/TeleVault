@@ -163,6 +163,16 @@ function renderQuickFinish(status) {
   return `<p class="backfill-quick-note" role="status">${escapeHtml(t(how === "error" ? "backfill.finishedQuickError" : "backfill.finishedQuick"))}</p>`;
 }
 
+/** "Messages checked: N · saved: M": moves while a chat is still being walked, even when every message in it is skipped.
+ *  Empty for a run whose status file predates the counters. */
+function renderLiveCounts(status) {
+  if (status.messages_checked == null) return "";
+  const text = t("backfill.checked")
+    .replace("{checked}", Number(status.messages_checked).toLocaleString())
+    .replace("{stored}", Number(status.messages_stored ?? 0).toLocaleString());
+  return `<div class="backfill-progress__live">${escapeHtml(text)}</div>`;
+}
+
 function renderProgress(status) {
   if (!status || status.state === "idle" || TERMINAL_STATES.has(status.state))
     return "";
@@ -195,11 +205,12 @@ function renderProgress(status) {
   return `
     <div class="backfill-progress">
       <div class="backfill-progress__chat">${stateLabel}${status.current_chat ? ` - ${escapeHtml(status.current_chat)}` : ""}</div>
-      <div class="progress-bar"><div class="progress-bar__fill" style="width: ${chatsPercent}%"></div></div>
+      <div class="progress-bar${status.state === "running" ? " progress-bar--running" : ""}" style="--sheen-phase: -${Date.now() % 1800}ms"><div class="progress-bar__fill" style="width: ${chatsPercent}%"></div></div>
       <div class="backfill-progress__meta">
         <span>${status.chats_done ?? 0}/${status.chats_total ?? "?"} ${t("backfill.chats")} · ${chatsPercent}%</span>
         <span>${eta !== null && status.state === "running" ? `${t("backfill.eta")}: ~${formatDuration(eta)}` : formatDuration(elapsed)}</span>
       </div>
+      ${renderLiveCounts(status)}
       ${status.flood_wait_seconds ? `<div class="backfill-progress__wait">${escapeHtml(t("backfill.floodWait").replace("{seconds}", String(Number(status.flood_wait_seconds))))}</div>` : ""}
       ${status.state === "running" ? `<button id="backfill-cancel-btn" class="backfill-cancel-btn">${t("backfill.cancel")}</button>` : ""}
     </div>

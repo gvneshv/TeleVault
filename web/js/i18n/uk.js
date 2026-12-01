@@ -183,6 +183,8 @@ export const uk = {
   "backfill.stateCancelled": "Скасовано",
   "backfill.stateError": "Помилка",
   "backfill.chats": "чатів",
+  "backfill.checked":
+    "Переглянуто повідомлень: {checked} · збережено: {stored}",
   "backfill.eta": "Залишилось приблизно",
   "backfill.cancel": "Скасувати",
   "backfill.historyTitle": "Історія запусків",
@@ -357,7 +359,7 @@ export const uk = {
   "settings.filesSavedSkipped":
     "Файли, що чекали ({n}), завантажуватись не будуть.",
   "settings.filesArchiverOn":
-    "Файли зберігає архіватор - по одному і неквапливо, і лише поки він працює. Зараз він працює.",
+    "Архіватор зберігає файли по одному і неквапливо, і лише поки він працює. Зараз він працює.",
   "settings.filesArchiverOff":
     "Архіватор зупинено, тому файли зараз не зберігаються. Запустіть його кнопкою на бічній панелі. Файли, що чекають, збережуться після запуску.",
   "settings.filesProgress":

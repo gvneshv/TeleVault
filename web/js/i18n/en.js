@@ -185,6 +185,7 @@ export const en = {
   "backfill.stateCancelled": "Cancelled",
   "backfill.stateError": "Error",
   "backfill.chats": "chats",
+  "backfill.checked": "Messages checked: {checked} · saved: {stored}",
   "backfill.eta": "Est. remaining",
   "backfill.cancel": "Cancel",
   "backfill.historyTitle": "Run history",
