@@ -60,16 +60,50 @@ def run(js_dir, messages):
     return json.loads(done.stdout)
 
 
-def msg(kind="photo", status="stored", size=2_500_000, mid=12):
-    return {"id": mid, "media_kind": kind, "media_status": status, "media_size": size}
+def msg(kind="photo", status="stored", size=2_500_000, mid=12, name=None):
+    return {"id": mid, "media_kind": kind, "media_status": status, "media_size": size, "media_name": name}
 
 
 def test_a_stored_file_gets_a_button_that_names_the_action_and_the_size(js_dir):
     out = run(js_dir, [msg("photo"), msg("video"), msg("voice"), msg("audio"), msg("document")])
     en = out["en"]["boxes"]
     assert 'data-media-id="12"' in en[0] and "Show photo" in en[0] and "2.5 MB" in en[0] and 'data-kind="photo"' in en[0]
-    assert "Play video" in en[1] and "Play voice message" in en[2] and "Play audio" in en[3] and "Open file" in en[4]
+    assert "Play video" in en[1] and "Play voice message" in en[2] and "Play audio" in en[3]
+    assert "cv-media__open" not in en[4] and "cv-media__save" in en[4]  # a document has its own buttons, see the tests below
     assert "Показати фото" in out["uk"]["boxes"][0] and "2.5 МБ" in out["uk"]["boxes"][0]
+
+
+def test_a_document_shows_its_name_and_size_with_save_and_a_reason_when_it_cannot_be_opened(js_dir):
+    out = run(js_dir, [msg("document", size=48_000, name="Звіт 2026.xlsx")])
+    for lang, save, why in (("en", "Save", "Why can this file only be saved?"), ("uk", "Зберегти", "Чому цей файл можна лише зберегти?")):
+        box = out[lang]["boxes"][0]
+        assert "Звіт 2026.xlsx" in box and "48 " in box
+        assert f">{save}</button>" in box and "cv-media__view" not in box  # xlsx is never opened inside the app
+        assert f'title="{why}"' in box and "cv-media__hint" in box and "MISSING" not in box
+        assert 'data-name="Звіт 2026.xlsx"' in box and 'data-kind="document"' in box
+
+
+@pytest.mark.parametrize("name", ["report.pdf", "NOTES.TXT", "readme.md", "data.csv", "run.log"])
+def test_pdf_and_plain_text_can_also_be_opened(js_dir, name):
+    box = run(js_dir, [msg("document", name=name)])["en"]["boxes"][0]
+    assert "cv-media__view" in box and ">Open</button>" in box and "cv-media__why" not in box
+
+
+@pytest.mark.parametrize("name", [None, "", "noextension", "page.html", "archive.zip", ".pdf"])
+def test_everything_else_can_only_be_saved(js_dir, name):
+    box = run(js_dir, [msg("document", name=name)])["en"]["boxes"][0]
+    assert "cv-media__view" not in box and "cv-media__save" in box and "cv-media__why" in box
+
+
+def test_a_document_without_a_name_is_called_file(js_dir):
+    out = run(js_dir, [msg("document")])
+    assert 'cv-media__filename">File<' in out["en"]["boxes"][0] and 'cv-media__filename">Файл<' in out["uk"]["boxes"][0]
+
+
+def test_a_hostile_file_name_cannot_inject_markup(js_dir):
+    box = run(js_dir, [msg("document", name='"><img src=x onerror=alert(1)>.txt')])["en"]["boxes"][0]
+    assert "<img" not in box
+    assert 'data-name="&quot;&gt;&lt;img' in box
 
 
 @pytest.mark.parametrize("status", ["pending", "skipped", "too_large", "disk_full", "unavailable", "failed"])

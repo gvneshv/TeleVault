@@ -1683,7 +1683,9 @@ currentColor, so it follows the theme. */
 }
 
 .cv-media__open,
-.cv-media__download {
+.cv-media__view,
+.cv-media__save,
+.cv-media__why {
   display: inline-flex;
   gap: 8px;
   align-items: center;
@@ -1695,6 +1697,92 @@ currentColor, so it follows the theme. */
   font: inherit;
   cursor: pointer;
   text-decoration: none;
+}
+
+.cv-media__why {
+  padding: 8px 11px;
+  font-weight: 600;
+}
+
+.cv-media__save:disabled,
+.cv-media__view:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+/* A document: the name (long ones wrap rather than widen the bubble) and size on one line, the buttons below. */
+.cv-media--document {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cv-media__filename {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.cv-media__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cv-media__hint {
+  margin: 0;
+  font-size: 0.9em;
+  opacity: 0.85;
+}
+
+/* "Save" under a player is a small secondary action, not another big button. */
+.cv-media__save--small {
+  margin-top: 6px;
+  padding: 4px 10px;
+  font-size: 0.9em;
+}
+
+/* The photo is a button (keyboard-reachable, opens the large view) that must look like nothing but the picture. */
+.cv-media__zoom {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+
+.cv-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.85);
+}
+
+.cv-lightbox__img {
+  max-width: 100%;
+  max-height: calc(100vh - 90px);
+  object-fit: contain;
+  border-radius: 8px;
+}
+
+.cv-lightbox__bar {
+  display: flex;
+  gap: 8px;
+}
+
+.cv-lightbox__btn {
+  padding: 8px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  border-radius: 8px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
 }
 
 .cv-media__size,

@@ -118,9 +118,11 @@
  * The four woff2 files are precached so the UI keeps its typefaces offline; the OFL-*.txt license texts next to them are not (nothing in the UI loads them).
  * v68 (small Files and backfill UI fixes): changed js/views/backfill.js (live "messages checked" line and a moving band on the progress bar while a run is going),
  * css/base.css (no left stripe on the archiver note, spacing around "Stop saving"/"Try again", the moving band) and i18n/{en,uk}.js; no file added or removed.
+ * v69 (saving and opening files): changed js/lib/media-view.js (document box with name, Save/Open and the "?" hint, photo large view, Save under players),
+ * css/base.css and i18n/{en,uk}.js (the removed media.download.document / media.saveToDevice, the new media.open/save/close/zoom/why.*); no file added or removed.
  */
 
-const CACHE_NAME = "televault-shell-v68";
+const CACHE_NAME = "televault-shell-v69";
 const SHELL_FILES = [
   "/",
   "/index.html",

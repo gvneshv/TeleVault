@@ -7,11 +7,17 @@
  *
  * What is loaded when:
  *   - photos: automatically, once they scroll near the screen (IntersectionObserver) - a photo is small and the owner expects to see it;
- *   - video, voice, audio, documents: only after a click. A chat can hold hundreds of them, and a video is large.
+ *     clicking one opens it large (a lightbox) with a Save button;
+ *   - video, voice, audio: only after a click ("Play ..."), then a player and a Save button.
+ *     A chat can hold hundreds of them, and a video is large;
+ *   - documents: a box with the file's name and size and two buttons, "Save" and (only for PDF and plain text) "Open".
+ *     Nothing is fetched until a button is pressed.
  *
- * Safety: the server only labels a file as image/video/audio when its own bytes say so (utils/media_files.sniff_media_type);
+ * Saving is always ONE file, under the sender's own name (message.media_name; for files without one the server's `televault-<id>.<ext>`).
+ *
+ * Safety: the server only labels a file as image/video/audio/PDF/plain text when its own bytes say so (utils/media_files.sniff_media_type);
  * everything else, HTML and SVG included, arrives as application/octet-stream.
- * The blob keeps that type, so anything that is not an allow-listed image/video/audio is offered as a DOWNLOAD and never opened inside the app's origin.
+ * The blob keeps that type, so anything else is only ever SAVED, never opened inside the app's origin; a "?" next to the button says why.
  *
  * The chat view redraws message lists by replacing innerHTML all the time, so nothing is wired to individual elements:
  * a MutationObserver finds new `.cv-media` boxes, a delegated click handler serves the buttons,
@@ -33,6 +39,16 @@ const WAITING_STATUSES = [
   "unavailable",
   "failed",
 ];
+
+/** Extensions of documents the browser may open in a new tab (PDF, and plain text shown as text).
+ *  Repeats utils/media_files.TEXT_EXTENSIONS plus "pdf": the button has to be decided from the name, before anything is fetched.
+ *  The server stays the authority: a file whose bytes do not match is sent as a download, and then "Open" saves it instead. */
+const OPENABLE_EXTENSIONS = ["pdf", "txt", "md", "csv", "log"];
+
+function extensionOf(name) {
+  const dot = typeof name === "string" ? name.lastIndexOf(".") : -1;
+  return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+}
 
 /** Fetched files kept as blob URLs (id -> {url, type, filename}).
  *  Oldest are dropped (and revoked) beyond this many. */
@@ -63,6 +79,27 @@ function formatBytes(n) {
   return `${text} ${t("media.unit." + units[i])}`;
 }
 
+/** A stored document: its name and size, and what can be done with it.
+ *  Unlike the other kinds the box is never replaced by the file - the buttons act on it where it stands. */
+function renderDocumentBlock(message, size) {
+  const name = typeof message.media_name === "string" ? message.media_name : "";
+  const canOpen = OPENABLE_EXTENSIONS.includes(extensionOf(name));
+  const sizeText = size
+    ? ` <span class="cv-media__size">${escapeHtml(size)}</span>`
+    : "";
+  const openButton = canOpen
+    ? `<button type="button" class="cv-media__view">${escapeHtml(t("media.open"))}</button>`
+    : "";
+  const why = canOpen
+    ? ""
+    : `<button type="button" class="cv-media__why" aria-expanded="false" title="${escapeHtml(t("media.why.label"))}" aria-label="${escapeHtml(t("media.why.label"))}">?</button>`;
+  return `<div class="cv-media cv-media--document" data-media-id="${Number(message.id)}" data-kind="document" data-state="idle" data-name="${escapeHtml(name)}">
+      <div class="cv-media__file"><span class="cv-media__filename">${escapeHtml(name || t("messages.media.document"))}</span>${sizeText}</div>
+      <div class="cv-media__buttons">${openButton}<button type="button" class="cv-media__save">${escapeHtml(t("media.save"))}</button>${why}</div>
+      <p class="cv-media__hint" hidden>${escapeHtml(t("media.why.text"))}</p>
+    </div>`;
+}
+
 /** The box a message's file goes in, or "" when the message has no file or the archive does not know its state (then the plain kind label is shown). */
 function renderMediaBlock(message) {
   const kind = message.media_kind;
@@ -71,6 +108,8 @@ function renderMediaBlock(message) {
   const kindLabel = escapeHtml(t(`messages.media.${kind}`));
   const size = formatBytes(message.media_size);
 
+  if (status === "stored" && kind === "document")
+    return renderDocumentBlock(message, size);
   if (status === "stored") {
     const action =
       kind === "photo" ? "show" : kind === "document" ? "download" : "play";
@@ -98,6 +137,20 @@ function remember(id, entry) {
   }
 }
 
+/** The name the server offered: `filename*` (UTF-8, percent-encoded) when present, else the plain ASCII `filename`, else `televault-<id>`. */
+function filenameFromDisposition(disposition, id) {
+  const text = disposition || "";
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(text)?.[1];
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded);
+    } catch {
+      /* fall through to the plain name */
+    }
+  }
+  return /filename="?([^";]+)"?/.exec(text)?.[1] || `televault-${id}`;
+}
+
 /** Download one file into the cache.
  *  Resolves to the entry, or null on any failure. */
 function fetchFile(id) {
@@ -108,13 +161,13 @@ function fetchFile(id) {
       const res = await apiFetch(`/api/media/file/${id}`);
       if (!res.ok) return null;
       const blob = await res.blob();
-      const disposition = res.headers.get("Content-Disposition") || "";
-      const filename =
-        /filename="?([^";]+)"?/.exec(disposition)?.[1] || `televault-${id}`;
       const entry = {
         url: URL.createObjectURL(blob),
         type: blob.type || "application/octet-stream",
-        filename,
+        filename: filenameFromDisposition(
+          res.headers.get("Content-Disposition"),
+          id,
+        ),
       };
       remember(id, entry);
       return entry;
@@ -128,23 +181,129 @@ function fetchFile(id) {
   return job;
 }
 
-/** Put the fetched file into its box: an inline player for allow-listed types, a download link for everything else. */
+/** Put the fetched file into its box: a picture (click to enlarge), or a player with a Save button.
+ *  Anything else (not expected for these kinds) is offered as Save only. */
 function showEntry(box, entry) {
   const kind = box.dataset.kind;
   const url = escapeHtml(entry.url);
   const major = entry.type.split("/")[0];
+  const saveButton = `<button type="button" class="cv-media__save cv-media__save--small">${escapeHtml(t("media.save"))}</button>`;
   let inner;
   if (major === "image") {
-    inner = `<img class="cv-media__img" src="${url}" alt="${escapeHtml(t("messages.media." + kind))}" loading="lazy">`;
+    // A button around the picture: reachable by keyboard, and clicking it opens the large view (Save is there).
+    inner = `<button type="button" class="cv-media__zoom" title="${escapeHtml(t("media.zoom"))}" aria-label="${escapeHtml(t("media.zoom"))}"><img class="cv-media__img" src="${url}" alt="${escapeHtml(t("messages.media." + kind))}" loading="lazy"></button>`;
   } else if (major === "video") {
-    inner = `<video class="cv-media__video" src="${url}" controls preload="metadata" playsinline></video>`;
+    inner = `<video class="cv-media__video" src="${url}" controls preload="metadata" playsinline></video>${saveButton}`;
   } else if (major === "audio") {
-    inner = `<audio class="cv-media__audio" src="${url}" controls preload="metadata"></audio>`;
+    inner = `<audio class="cv-media__audio" src="${url}" controls preload="metadata"></audio>${saveButton}`;
   } else {
-    inner = `<a class="cv-media__download" href="${url}" download="${escapeHtml(entry.filename)}">${escapeHtml(t("media.saveToDevice"))}</a>`;
+    inner = saveButton;
   }
   box.dataset.state = "ready";
   box.innerHTML = inner;
+}
+
+/** Hand a fetched file to the browser's download, under the sender's name when the message list gave one. */
+function triggerDownload(entry, name) {
+  const link = document.createElement("a");
+  link.href = entry.url;
+  link.download = name || entry.filename;
+  link.hidden = true;
+  document.body.append(link);
+  link.click();
+  link.remove();
+}
+
+/** Show an error line in a box that stays on the page (documents, players); the next click removes it. */
+function showBoxError(box) {
+  box.querySelector(".cv-media__status--error")?.remove();
+  box.insertAdjacentHTML(
+    "beforeend",
+    `<span class="cv-media__status cv-media__status--error" role="alert">${escapeHtml(t("media.loadFailed"))}</span>`,
+  );
+}
+
+/** Fetch the box's file (cached after the first time) while its buttons are disabled, so a double click does not start two downloads.
+ *  Resolves to the entry, or null after showing the error. */
+async function fetchForBox(box) {
+  if (box.dataset.busy === "1") return null;
+  const buttons = box.querySelectorAll("button");
+  box.dataset.busy = "1";
+  buttons.forEach((b) => (b.disabled = true));
+  box.querySelector(".cv-media__status--error")?.remove();
+  const entry = await fetchFile(Number(box.dataset.mediaId));
+  delete box.dataset.busy;
+  buttons.forEach((b) => (b.disabled = false));
+  if (!entry && box.isConnected) showBoxError(box);
+  return entry;
+}
+
+/** The "Save" buttons: this one file, under its own name. */
+async function saveFromBox(box) {
+  const entry = await fetchForBox(box);
+  if (entry) triggerDownload(entry, box.dataset.name);
+}
+
+/** The "Open" button of a PDF or text document: the file in a new tab.
+ *  If the server did not label it as one of those (the bytes did not match its name) it is saved instead, never shown in the app's origin. */
+async function openFromBox(box) {
+  const entry = await fetchForBox(box);
+  if (!entry) return;
+  if (entry.type === "application/pdf" || entry.type.startsWith("text/plain")) {
+    const link = document.createElement("a");
+    link.href = entry.url;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.hidden = true;
+    document.body.append(link);
+    link.click();
+    link.remove();
+  } else {
+    triggerDownload(entry, box.dataset.name);
+  }
+}
+
+/** The large view of a photo: Save, Close, Esc or a click outside the picture closes it. */
+function openLightbox(box) {
+  const entry = cache.get(Number(box.dataset.mediaId));
+  if (!entry) return;
+  const overlay = document.createElement("div");
+  overlay.className = "cv-lightbox";
+  overlay.setAttribute("role", "dialog");
+  overlay.setAttribute("aria-modal", "true");
+  const image = document.createElement("img");
+  image.className = "cv-lightbox__img";
+  image.src = entry.url;
+  image.alt = t("messages.media.photo");
+  const bar = document.createElement("div");
+  bar.className = "cv-lightbox__bar";
+  const save = document.createElement("button");
+  save.type = "button";
+  save.className = "cv-lightbox__btn";
+  save.textContent = t("media.save");
+  save.addEventListener("click", () =>
+    triggerDownload(entry, box.dataset.name),
+  );
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "cv-lightbox__btn";
+  close.textContent = t("media.close");
+  const shut = () => {
+    document.removeEventListener("keydown", onKey);
+    overlay.remove();
+  };
+  const onKey = (event) => {
+    if (event.key === "Escape") shut();
+  };
+  close.addEventListener("click", shut);
+  overlay.addEventListener("click", (event) => {
+    if (event.target === overlay) shut();
+  });
+  document.addEventListener("keydown", onKey);
+  bar.append(save, close);
+  overlay.append(image, bar);
+  document.body.append(overlay);
+  close.focus();
 }
 
 async function load(box) {
@@ -173,6 +332,8 @@ let photoObserver = null;
 /** Fill every idle box that has its file cached already; queue photos for lazy loading. */
 function hydrate(scope) {
   scope.querySelectorAll?.('.cv-media[data-state="idle"]').forEach((box) => {
+    // A document box is complete as drawn (name, size, buttons); nothing is shown in its place.
+    if (box.dataset.kind === "document") return;
     const cached = cache.get(Number(box.dataset.mediaId));
     if (cached) showEntry(box, cached);
     else if (box.dataset.kind === "photo" && photoObserver)
@@ -200,8 +361,22 @@ function initMediaView(root) {
   }
 
   root.addEventListener("click", (event) => {
-    const button = event.target.closest?.(".cv-media__open");
-    if (button) load(button.closest(".cv-media"));
+    const target = event.target;
+    const open = target.closest?.(".cv-media__open");
+    if (open) return void load(open.closest(".cv-media"));
+    const box = target.closest?.(".cv-media");
+    if (!box) return;
+    if (target.closest(".cv-media__save")) void saveFromBox(box);
+    else if (target.closest(".cv-media__view")) void openFromBox(box);
+    else if (target.closest(".cv-media__zoom")) openLightbox(box);
+    else if (target.closest(".cv-media__why")) {
+      const why = target.closest(".cv-media__why");
+      const hint = box.querySelector(".cv-media__hint");
+      if (hint) {
+        hint.hidden = !hint.hidden;
+        why.setAttribute("aria-expanded", String(!hint.hidden));
+      }
+    }
   });
 
   new MutationObserver((records) => {
