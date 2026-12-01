@@ -27,6 +27,7 @@ from sqlalchemy.exc import ProgrammingError
 from db.connection import is_undefined_table_error
 from db.queries import (
     _message_media_ready,
+    media_has_file_name,
     chats_have_read_outbox,
     chats_have_read_state,
     chats_have_unread_dismissal,
@@ -115,6 +116,8 @@ def _shape_message_row(row: dict[str, Any], has_chat_columns: bool) -> dict[str,
         # The file's download state and size, so the chat view can say "waiting", "too large", ... or load it (GET /api/media/file/{id}).
         "media_status": row.get("media_status"),
         "media_size": row.get("media_size"),
+        # The sender's file name for a document (None for photos, voice messages and files saved before names were kept).
+        "media_name": row.get("media_name"),
     }
 
 
@@ -539,12 +542,20 @@ def _media_size_column(conn: Connection) -> str:
     return "(SELECT mm.size_bytes FROM message_media mm WHERE mm.message_id = m.id)"
 
 
+def _media_name_column(conn: Connection) -> str:
+    """Like _media_kind_column(), for the sender's file name; also NULL on an archive that has the table but not the file_name column."""
+    if not _message_media_ready(conn) or not media_has_file_name(conn):
+        return "CAST(NULL AS TEXT)"
+    return "(SELECT mm.file_name FROM message_media mm WHERE mm.message_id = m.id)"
+
+
 def _media_columns(conn: Connection) -> str:
-    """The three media columns every message list selects, as one SQL fragment (fixed strings only)."""
+    """The four media columns every message list selects, as one SQL fragment (fixed strings only)."""
     return (
         f"{_media_kind_column(conn)} AS media_kind, "
         f"{_media_status_column(conn)} AS media_status, "
-        f"{_media_size_column(conn)} AS media_size"
+        f"{_media_size_column(conn)} AS media_size, "
+        f"{_media_name_column(conn)} AS media_name"
     )
 
 
@@ -1156,12 +1167,15 @@ def get_media_usage(conn: Connection) -> dict[str, Any]:
 
 
 def get_media_file_record(conn: Connection, message_id: int) -> dict[str, Any] | None:
-    """The media row of one message (kind, status, file_path) or None when the message has no file record.
-    The route decides what to do with it."""
+    """The media row of one message (kind, status, file_path, mime_type, file_name) or None when the message has no file record.
+    `file_name` is None on an archive without that column.
+    The route decides what to do with the row."""
     if not _message_media_ready(conn):
         return None
+    name_column = "file_name" if media_has_file_name(conn) else "CAST(NULL AS TEXT) AS file_name"
     row = conn.execute(
-        sql_text("SELECT kind, status, file_path FROM message_media WHERE message_id = :message_id"), {"message_id": message_id}
+        sql_text(f"SELECT kind, status, file_path, mime_type, {name_column} FROM message_media WHERE message_id = :message_id"),
+        {"message_id": message_id},
     ).mappings().first()
     conn.rollback()
     return dict(row) if row else None

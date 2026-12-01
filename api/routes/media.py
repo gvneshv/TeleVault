@@ -33,7 +33,9 @@ Serving a file:
     Only a short allow-list (common image, video, audio and PDF formats) is shown inline;
     anything else is sent as `application/octet-stream` with `Content-Disposition: attachment`, plus `nosniff` and a sandboxing CSP on every response,
     so a hostile file archived from a chat can never run in the app's origin.
-    The original file name is not kept by the archive, so downloads are named `televault-<id>.<ext>`.
+    The sender's file name is kept (message_media.file_name, cleaned) and used as the download name;
+    a file without one (photos, voice messages, files saved before the migration f3a9c1e7d482) is named `televault-<id>.<ext>`.
+    Plain text (txt, md, csv, log) is additionally allowed inline, as `text/plain` only, after its bytes were checked (utils.media_files.sniff_media_type).
 
 Writes go through api.dependencies.get_archive_write_connection, which resolves the CALLER's own archive: one account can never requeue another's files.
 An archive without the message_media table (not migrated yet) simply has nothing to requeue and answers 0.
@@ -53,7 +55,7 @@ from db import read_queries
 from api.dependencies import DecodedAccessToken, get_archive_connection, get_archive_write_connection, get_current_user
 from config import settings
 from db.queries import RETRYABLE_MEDIA_STATUSES
-from utils.media_files import resolve_media_file, sniff_media_type
+from utils.media_files import clean_file_name, content_disposition, resolve_media_file, sniff_media_type
 
 router = APIRouter(prefix="/media", tags=["media"])
 
@@ -179,13 +181,16 @@ def get_media_file(
     path = resolve_media_file(current["user_id"], record["file_path"]) if record and record["status"] == "stored" else None
     if record is None or path is None:
         raise HTTPException(status_code=404, detail={"message": "This message has no stored file.", "reason": "media_not_stored"})
-    content_type, extension, inline = sniff_media_type(path, record["kind"])
+    # The name is cleaned again here: it is stored cleaned, but the header must stay safe even if a row was written some other way.
+    name = clean_file_name(record["file_name"])
+    content_type, extension, inline = sniff_media_type(path, record["kind"], mime_type=record["mime_type"], file_name=name)
     disposition = "inline" if inline else "attachment"
+    name = name or f"televault-{message_id}.{extension}"
     return FileResponse(
         path,
         media_type=content_type,
         headers={
-            "Content-Disposition": f'{disposition}; filename="televault-{message_id}.{extension}"',
+            "Content-Disposition": content_disposition(disposition, name),
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": "default-src 'none'; sandbox",
             "Cache-Control": "private, max-age=3600",

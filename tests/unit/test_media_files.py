@@ -2,7 +2,8 @@
 
 import pytest
 
-from utils.media_files import remove_media_files, resolve_media_file, sniff_media_type, sweep_orphans
+from utils.media_files import clean_file_name, content_disposition, remove_media_files, resolve_media_file, sniff_media_type, sweep_orphans
+from utils.validation import MEDIA_FILE_NAME_MAX_LENGTH
 from utils.worker_paths import media_dir, media_relative_path
 
 
@@ -103,3 +104,87 @@ class TestSniffMediaType:
 
     def test_a_missing_file_is_a_download(self):
         assert sniff_media_type(media_dir(7) / "nope", None) == ("application/octet-stream", "bin", False)
+
+
+class TestSniffingText:
+    """Plain text may be shown as text, but only as `text/plain` and only when the bytes really are text."""
+
+    @pytest.mark.parametrize("name, ext", [("notes.txt", "txt"), ("README.MD", "md"), ("table.csv", "csv"), ("run.log", "log")])
+    def test_text_with_a_text_name_is_shown_inline_as_plain_text(self, name, ext):
+        path = put(7, "10", "Привіт, world\n".encode())
+        assert sniff_media_type(path, "document", file_name=name) == ("text/plain; charset=utf-8", ext, True)
+
+    def test_a_text_mime_type_alone_is_enough(self):
+        path = put(7, "11", b"# title\n")
+        assert sniff_media_type(path, "document", mime_type="text/markdown") == ("text/plain; charset=utf-8", "txt", True)
+
+    @pytest.mark.parametrize("body", [b"<html><script>alert(1)</script></html>", b"<svg onload=alert(1)>"])
+    def test_html_is_never_shown_even_when_it_claims_to_be_text(self, body):
+        """The claim is the sender's; served as text/plain a browser cannot run it, but a real .html name or text/html type must not even try."""
+        path = put(7, "12", body)
+        assert sniff_media_type(path, "document", file_name="page.html", mime_type="text/html")[2] is False
+
+    def test_a_binary_file_with_a_text_name_stays_a_download(self):
+        path = put(7, "13", b"PK\x03\x04\x00\x00binary")
+        assert sniff_media_type(path, "document", file_name="fake.txt", mime_type="text/plain")[2] is False
+
+    def test_invalid_utf8_stays_a_download(self):
+        path = put(7, "14", b"caf\xc3( not utf-8")
+        assert sniff_media_type(path, "document", file_name="a.txt")[2] is False
+
+    def test_a_multibyte_character_cut_by_the_sample_end_is_still_text(self):
+        # One ASCII byte, then two-byte characters: the 8192-byte sample ends in the middle of one of them.
+        path = put(7, "15", b"a" + ("я" * 4200).encode())
+        assert sniff_media_type(path, "document", file_name="long.txt")[2] is True
+
+    def test_an_unknown_file_without_a_name_gets_the_extension_of_its_mime_type(self):
+        path = put(7, "16", b"PK\x03\x04")
+        assert sniff_media_type(path, "document", mime_type="application/zip") == ("application/octet-stream", "zip", False)
+        assert sniff_media_type(path, "document", mime_type="application/x-weird-\u202e")[1] == "bin"
+        assert sniff_media_type(path, "document")[1] == "bin"
+
+
+class TestCleanFileName:
+    @pytest.mark.parametrize(
+        "raw, expected",
+        [
+            ("report.xlsx", "report.xlsx"),
+            ("Звіт за 2026.docx", "Звіт за 2026.docx"),
+            ("../../etc/passwd", "passwd"),
+            ("C:\\Users\\me\\secret.txt", "secret.txt"),
+            ("a\nb\r\x00c.txt", "abc.txt"),
+            ("report\u202efdp.exe", "reportfdp.exe"),
+            ('we:ird*na?me<>|".txt', "we_ird_na_me____.txt"),
+            ("  spaced.txt. . ", "spaced.txt"),
+            (".bashrc", ".bashrc"),
+        ],
+    )
+    def test_names_are_made_safe_and_readable(self, raw, expected):
+        assert clean_file_name(raw) == expected
+
+    @pytest.mark.parametrize("raw", ["", "   ", "..", "...", "/", "\\", "\u202e", None, 5, b"x.txt"])
+    def test_nothing_usable_is_none(self, raw):
+        assert clean_file_name(raw) is None
+
+    def test_a_long_name_is_cut_but_keeps_its_extension(self):
+        cleaned = clean_file_name("x" * 500 + ".xlsx")
+        assert cleaned is not None and len(cleaned) == MEDIA_FILE_NAME_MAX_LENGTH and cleaned.endswith("xxx.xlsx")
+
+    def test_a_long_name_with_an_absurd_extension_is_still_bounded(self):
+        cleaned = clean_file_name("a." + "b" * 500)
+        assert cleaned is not None and len(cleaned) <= MEDIA_FILE_NAME_MAX_LENGTH
+
+    def test_cleaning_twice_changes_nothing(self):
+        once = clean_file_name("x" * 500 + ".xlsx")
+        assert clean_file_name(once) == once
+
+
+class TestContentDisposition:
+    def test_a_non_latin_name_travels_percent_encoded_with_an_ascii_fallback(self):
+        header = content_disposition("attachment", "Звіт 2026.xlsx")
+        assert header == "attachment; filename=\"____ 2026.xlsx\"; filename*=UTF-8\'\'%D0%97%D0%B2%D1%96%D1%82%202026.xlsx"
+
+    def test_the_header_has_no_quote_or_line_break_to_break_out_of(self):
+        header = content_disposition("inline", clean_file_name('a"b\r\nSet-Cookie: x=1.txt') or "")
+        assert "\n" not in header and "\r" not in header and header.count('"') == 2
+

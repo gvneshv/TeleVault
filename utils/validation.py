@@ -98,6 +98,12 @@ DISPLAY_NAME_MAX_COUNT = 2000
 # A person who renames a hundred times is already far out of the ordinary.
 SENDER_HISTORY_MAX_ENTRIES = 100
 
+# --- Downloaded files (media_downloader.py, api/routes/media.py) ---------------------------------------------------------
+
+# The original name of a stored file, in characters, after utils.media_files.clean_file_name().
+# Telegram allows far longer names; this is what is kept and offered back as the download name (the table also has a loose 255 CHECK as a last guard).
+MEDIA_FILE_NAME_MAX_LENGTH = 200
+
 # --- Chat view (api/routes/chats.py) ----------------------------------------------------------------------------------
 
 # How many messages one window of a conversation may hold (GET /api/chats/{chat_id}/window).

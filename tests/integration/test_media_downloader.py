@@ -114,6 +114,11 @@ def row(conn, media_id):
     return conn.execute(sa.text("SELECT status, file_path, mime_type, size_bytes FROM message_media WHERE id = :i"), {"i": media_id}).one()
 
 
+def stored_name(conn, media_id):
+    conn.rollback()
+    return conn.execute(sa.text("SELECT file_name FROM message_media WHERE id = :i"), {"i": media_id}).scalar_one()
+
+
 def run(client, **limits):
     return asyncio.run(md.process_next(client, USER, **limits))
 
@@ -149,6 +154,34 @@ class TestSuccess:
         assert (status, path, mime, size) == ("stored", f"users/{USER}/media/{media_id}", "video/mp4", 100)
         assert (data_dir / path).read_bytes() == b"x" * 100
         assert files(data_dir) == [str(media_id)]  # no .partial left behind
+
+    def test_the_senders_file_name_is_recorded_cleaned(self, conn, data_dir):
+        media_id = enqueue(conn, 5, kind="document", size=100)
+        name = types.DocumentAttributeFilename(file_name="../Звіт 2026.xlsx")
+        run(FakeClient({5: telegram_message(file_media(name, size=100), mime="application/vnd.ms-excel")}))
+        assert stored_name(conn, media_id) == "Звіт 2026.xlsx"
+
+    def test_a_file_without_a_name_has_none(self, conn, data_dir):
+        media_id = enqueue(conn, 5, size=100)
+        run(FakeClient({5: telegram_message(file_media(VIDEO, size=100))}))
+        assert row(conn, media_id).status == "stored" and stored_name(conn, media_id) is None
+
+    def test_an_archive_without_the_file_name_column_still_stores_files(self, conn, data_dir, monkeypatch):
+        """Not migrated yet (f3a9c1e7d482): the download must not break, the name is just not kept."""
+        conn.execute(sa.text("ALTER TABLE message_media DROP COLUMN file_name"))
+        conn.commit()
+        monkeypatch.setattr(q, "_archives_with_media_file_name", set())
+        try:
+            media_id = enqueue(conn, 5, kind="document", size=100)
+            name = types.DocumentAttributeFilename(file_name="report.xlsx")
+            run(FakeClient({5: telegram_message(file_media(name, size=100))}))
+            assert row(conn, media_id).status == "stored"
+        finally:
+            # The archive database is shared by the tests of this module: put the column back exactly as the migration made it.
+            conn.rollback()
+            conn.execute(sa.text("ALTER TABLE message_media ADD COLUMN file_name TEXT"))
+            conn.execute(sa.text("ALTER TABLE message_media ADD CONSTRAINT ck_message_media_file_name CHECK (file_name IS NULL OR char_length(file_name) BETWEEN 1 AND 255)"))
+            conn.commit()
 
     def test_the_recorded_size_is_the_real_one_not_the_declared_one(self, conn, data_dir):
         media_id = enqueue(conn, 5, size=999)

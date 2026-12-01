@@ -12,11 +12,15 @@ Anything else (a corrupted row, a path with "..") is ignored and counted as not 
 No name, path or content is ever logged, only counts.
 """
 
+import codecs
 import logging
+import mimetypes
 import re
 from pathlib import Path
 from typing import Iterable
+from urllib.parse import quote
 
+from utils.validation import MEDIA_FILE_NAME_MAX_LENGTH
 from utils.worker_paths import media_dir
 
 logger = logging.getLogger(__name__)
@@ -112,14 +116,86 @@ _INLINE_TYPES = {
 }
 
 
-def sniff_media_type(path: Path, kind: str | None) -> tuple[str, str, bool]:
+# Plain-text files the browser may show as TEXT (never as a page): by the extension of the original name or by the MIME type Telegram reported.
+# Both are only a claim by whoever sent the file, so they are never enough alone: the bytes must also decode as UTF-8 with no NUL byte (_looks_like_text),
+# and the response is always `text/plain` + `nosniff`, which a browser cannot run even if the file is really HTML.
+# web/js/lib/media-view.js repeats the extensions (to decide whether to offer "Open" before the file is fetched).
+TEXT_EXTENSIONS = frozenset({"txt", "md", "csv", "log"})
+_TEXT_MIME_TYPES = frozenset({"text/plain", "text/markdown", "text/x-markdown", "text/csv"})
+
+# Characters that must not survive in a name offered for download: control characters (a newline would split a header),
+# and the invisible bidirectional overrides that make "report\u202efdp.exe" display as "reportexe.pdf".
+# The Windows-forbidden ones are replaced instead, to keep the name readable.
+_NAME_REMOVE = re.compile("[\x00-\x1f\x7f\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+_NAME_REPLACE = re.compile(r'[<>:"|?*]')
+_SAFE_EXTENSION = re.compile(r"^\.[a-z0-9]{1,5}$")
+
+
+def clean_file_name(name: object) -> str | None:
+    """
+    A file name from Telegram, made safe to store and to offer as a download name, or None when nothing usable is left.
+
+    Telegram lets the sender choose any text, so this is untrusted: path parts are dropped ("../../x.txt" -> "x.txt"),
+    control and bidirectional-override characters are removed, characters Windows forbids become "_", trailing dots and spaces go (Windows drops them silently),
+    and the length is capped at MEDIA_FILE_NAME_MAX_LENGTH while keeping the extension.
+    Idempotent: cleaning a cleaned name changes nothing, so the API can clean again before serving.
+    """
+    if not isinstance(name, str):
+        return None
+    cleaned = name.replace("\\", "/").rsplit("/", 1)[-1]
+    cleaned = _NAME_REPLACE.sub("_", _NAME_REMOVE.sub("", cleaned)).strip().rstrip(". ")
+    if not cleaned:
+        return None
+    if len(cleaned) > MEDIA_FILE_NAME_MAX_LENGTH:
+        stem, dot, extension = cleaned.rpartition(".")
+        extension = (dot + extension)[:20] if dot and len(extension) < 20 else ""
+        cleaned = cleaned[: MEDIA_FILE_NAME_MAX_LENGTH - len(extension)].rstrip(". ") + extension
+    return cleaned or None
+
+
+def content_disposition(disposition: str, name: str) -> str:
+    """
+    A Content-Disposition value that carries `name` intact, whatever alphabet it is in.
+    `filename*` (RFC 5987, percent-encoded UTF-8) is what browsers use; the plain `filename` is an ASCII fallback for clients that ignore it.
+    `name` must already be clean_file_name()d.
+    """
+    fallback = re.sub(r"[^A-Za-z0-9._ -]", "_", name)
+    return f"{disposition}; filename=\"{fallback}\"; filename*=UTF-8''{quote(name, safe='')}"
+
+
+def _looks_like_text(path: Path) -> bool:
+    """True when the start of the file is UTF-8 text: no NUL byte, and it decodes (a character cut by the end of the sample does not count against it)."""
+    try:
+        with path.open("rb") as handle:
+            sample = handle.read(8192)
+    except OSError:
+        return False
+    if b"\x00" in sample:
+        return False
+    try:
+        codecs.getincrementaldecoder("utf-8")().decode(sample, final=False)
+    except UnicodeDecodeError:
+        return False
+    return True
+
+
+def _extension_from_mime(mime_type: str | None) -> str | None:
+    """The usual extension for a MIME type ("application/vnd.ms-excel" -> "xls"), or None when unknown or odd-looking."""
+    guessed = mimetypes.guess_extension(mime_type.split(";")[0].strip()) if mime_type else None
+    return guessed[1:] if guessed and _SAFE_EXTENSION.match(guessed) else None
+
+
+def sniff_media_type(
+    path: Path, kind: str | None, *, mime_type: str | None = None, file_name: str | None = None
+) -> tuple[str, str, bool]:
     """
     Decide how to serve a stored file: (content_type, filename extension, inline).
 
-    The type comes from the file's own first bytes, never from a name (the archive names files by number and does not keep the original name)
-    and never from what the message claimed.
-    `inline` is True only for the short allow-list above; otherwise the file is served as application/octet-stream to be downloaded.
-    `kind` is a fallback only for the extension of an unrecognised file ("document" -> "bin").
+    The type of an image, video, audio file or PDF comes from the file's own first bytes, never from a name and never from what the message claimed.
+    `inline` is True only for that allow-list and for plain text (see TEXT_EXTENSIONS);
+    everything else is served as application/octet-stream to be downloaded, so a hostile file archived from a chat can never run in the app's origin.
+    `mime_type` and `file_name` (what Telegram said; both untrusted) only decide whether UTF-8 text may be shown as text,
+    and which extension an unrecognised file gets when it has no name of its own: the extension of its MIME type, else `kind`'s fallback ("document" -> "bin").
     """
     try:
         with path.open("rb") as handle:
@@ -150,4 +226,8 @@ def sniff_media_type(path: Path, kind: str | None) -> tuple[str, str, bool]:
         detected = "application/pdf"
     if detected in _INLINE_TYPES:
         return detected, _INLINE_TYPES[detected], True
-    return "application/octet-stream", "bin", False
+    name_extension = (file_name or "").rpartition(".")[2].lower() if "." in (file_name or "") else ""
+    claims_text = name_extension in TEXT_EXTENSIONS or (mime_type or "").split(";")[0].strip().lower() in _TEXT_MIME_TYPES
+    if claims_text and _looks_like_text(path):
+        return "text/plain; charset=utf-8", name_extension if name_extension in TEXT_EXTENSIONS else "txt", True
+    return "application/octet-stream", _extension_from_mime(mime_type) or "bin", False

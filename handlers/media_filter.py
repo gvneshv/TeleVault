@@ -35,6 +35,7 @@ from telethon.tl.types import (
     DocumentAttributeAnimated,
     DocumentAttributeAudio,
     DocumentAttributeCustomEmoji,
+    DocumentAttributeFilename,
     DocumentAttributeSticker,
     DocumentAttributeVideo,
     MessageMediaDocument,
@@ -101,6 +102,18 @@ def media_size(message: Any) -> int | None:
     document = getattr(media, "document", None)
     size = getattr(document, "size", None)
     return size if isinstance(size, int) and not isinstance(size, bool) and size >= 0 else None
+
+
+def media_file_name(message: Any) -> str | None:
+    """
+    The file name the sender gave a document ("report.xlsx"), exactly as Telegram reports it, or None (photos and voice messages have none).
+    Untrusted text: run it through utils.media_files.clean_file_name() before it is stored or shown.
+    """
+    document = getattr(getattr(message, "media", None), "document", None)
+    for attribute in getattr(document, "attributes", None) or []:
+        if isinstance(attribute, DocumentAttributeFilename):
+            return attribute.file_name
+    return None
 
 
 def _rendition_bytes(size: Any) -> int | None:

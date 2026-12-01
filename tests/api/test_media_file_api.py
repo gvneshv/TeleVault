@@ -10,6 +10,7 @@ import sqlalchemy as sa
 from sqlalchemy.pool import NullPool
 
 import db
+import db.queries as q
 from tests.api.test_chat_view_api import archive_scalar, message_id, window, world  # noqa: F401  (shared fixture and helpers)
 from tests.api.test_media_removal_api import clean_folders, store  # noqa: F401
 from tests.helpers import auth
@@ -52,7 +53,7 @@ class TestServing:
         assert resp.status_code == 200
         assert resp.headers["content-type"] == "application/octet-stream"
         assert resp.headers["content-disposition"].startswith("attachment;")
-        assert resp.headers["content-disposition"].endswith('.bin"')
+        assert resp.headers["content-disposition"].endswith(f"filename*=UTF-8''televault-{message_of(world, 'alice', 200, 90)}.bin")
 
     def test_a_message_without_a_stored_file_has_nothing_to_send(self, client, world):  # noqa: F811
         plain = message_id(world, "alice", 200, "m1")
@@ -105,6 +106,69 @@ class TestServing:
         assert client.get(f"{FILE}/0", headers=auth(world["alice"])).status_code == 422
 
 
+def name_file(world, who, chat_id, tg_id, content: bytes, name: str | None, mime: str | None = None) -> int:  # noqa: F811
+    """A stored file with these bytes, sender's name and MIME type; returns the message id."""
+    file = store(world["archives"][who], world["alice_id"], chat_id, tg_id)
+    put_content(file, content)
+    mid = message_of(world, who, chat_id, tg_id)
+    archive_scalar(world["archives"][who], "UPDATE message_media SET file_name = :n, mime_type = :t WHERE message_id = :m", n=name, t=mime, m=mid)
+    return mid
+
+
+XLSX = b"PK\x03\x04" + b"\x00" * 30
+
+
+class TestNames:
+    def test_a_document_is_saved_under_the_senders_name(self, client, world):  # noqa: F811
+        mid = name_file(world, "alice", 200, 90, XLSX, "Звіт 2026.xlsx", "application/vnd.ms-excel")
+        resp = client.get(f"{FILE}/{mid}", headers=auth(world["alice"]))
+        assert resp.headers["content-type"] == "application/octet-stream"
+        disposition = resp.headers["content-disposition"]
+        assert disposition.startswith("attachment;") and disposition.endswith("filename*=UTF-8''%D0%97%D0%B2%D1%96%D1%82%202026.xlsx")
+
+    def test_a_plain_text_file_is_shown_as_text(self, client, world):  # noqa: F811
+        mid = name_file(world, "alice", 200, 90, "# Нотатки\n".encode(), "notes.md", "text/markdown")
+        resp = client.get(f"{FILE}/{mid}", headers=auth(world["alice"]))
+        assert resp.headers["content-type"] == "text/plain; charset=utf-8"
+        assert resp.headers["content-disposition"].startswith("inline;") and "filename*=UTF-8''notes.md" in resp.headers["content-disposition"]
+        assert resp.headers["x-content-type-options"] == "nosniff"
+
+    def test_html_keeps_its_name_but_is_only_ever_a_download(self, client, world):  # noqa: F811
+        mid = name_file(world, "alice", 200, 90, HTML, "page.html", "text/html")
+        resp = client.get(f"{FILE}/{mid}", headers=auth(world["alice"]))
+        assert resp.headers["content-type"] == "application/octet-stream"
+        assert resp.headers["content-disposition"].startswith("attachment;") and resp.headers["content-disposition"].endswith("page.html")
+
+    def test_a_binary_file_pretending_to_be_text_is_a_download(self, client, world):  # noqa: F811
+        mid = name_file(world, "alice", 200, 90, XLSX, "fake.txt", "text/plain")
+        resp = client.get(f"{FILE}/{mid}", headers=auth(world["alice"]))
+        assert resp.headers["content-type"] == "application/octet-stream"
+
+    def test_a_hostile_stored_name_cannot_break_the_header(self, client, world):  # noqa: F811
+        mid = name_file(world, "alice", 200, 90, XLSX, 'a/../b"\nSet-Cookie: x=1.xlsx', None)
+        resp = client.get(f"{FILE}/{mid}", headers=auth(world["alice"]))
+        assert resp.status_code == 200
+        assert "set-cookie" not in resp.headers
+        assert resp.headers["content-disposition"].endswith("filename*=UTF-8''b_Set-Cookie_%20x%3D1.xlsx")
+
+    def test_a_file_without_a_name_uses_the_extension_of_its_mime_type(self, client, world):  # noqa: F811
+        mid = name_file(world, "alice", 200, 90, XLSX, None, "application/zip")
+        resp = client.get(f"{FILE}/{mid}", headers=auth(world["alice"]))
+        assert resp.headers["content-disposition"].endswith(f"filename*=UTF-8''televault-{mid}.zip")
+
+    def test_an_archive_without_the_file_name_column_still_serves_files(self, client, world, monkeypatch):  # noqa: F811
+        """Not migrated yet: no name is known, nothing breaks."""
+        file = store(world["archives"]["alice"], world["alice_id"], 200, 90)
+        put_content(file, XLSX)
+        archive_scalar(world["archives"]["alice"], "ALTER TABLE message_media DROP COLUMN file_name")
+        monkeypatch.setattr(q, "_archives_with_media_file_name", set())
+        mid = message_of(world, "alice", 200, 90)
+        resp = client.get(f"{FILE}/{mid}", headers=auth(world["alice"]))
+        assert resp.status_code == 200 and resp.headers["content-disposition"].endswith(f"televault-{mid}.bin")
+        item = [m for m in window(client, world["alice"], 200).json()["items"] if m["media_kind"]][0]
+        assert item["media_name"] is None
+
+
 class TestUsage:
     def test_counts_bytes_and_the_limits(self, client, world):  # noqa: F811
         file = store(world["archives"]["alice"], world["alice_id"], 200, 90)
@@ -139,6 +203,11 @@ class TestMessagesCarryTheFileState:
         item = [m for m in window(client, world["alice"], 200).json()["items"] if m["media_kind"]][0]
         assert (item["media_kind"], item["media_status"], item["media_size"]) == ("photo", "stored", 777)
 
+    def test_a_message_list_carries_the_file_name(self, client, world):  # noqa: F811
+        name_file(world, "alice", 200, 90, XLSX, "Звіт.xlsx")
+        item = [m for m in window(client, world["alice"], 200).json()["items"] if m["media_kind"]][0]
+        assert item["media_name"] == "Звіт.xlsx"
+
     def test_plain_messages_have_none_of_it(self, client, world):  # noqa: F811
         plain = window(client, world["alice"], 201).json()["items"][0]
-        assert (plain["media_kind"], plain["media_status"], plain["media_size"]) == (None, None, None)
+        assert (plain["media_kind"], plain["media_status"], plain["media_size"], plain["media_name"]) == (None, None, None, None)

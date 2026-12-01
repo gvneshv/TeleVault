@@ -146,6 +146,9 @@ class MessageOut(BaseModel):
         description="Download state of that file. Only 'stored' can be fetched (GET /api/media/file/{id}); the others explain why not.",
     )
     media_size: int | None = Field(None, description="Size of the file in bytes (Telegram's declared size until it is stored), None when unknown.")
+    media_name: str | None = Field(
+        None, description="The name the sender gave the file (a document), cleaned; None for photos, voice messages and files saved before names were kept."
+    )
 
     model_config = {"from_attributes": True}
 

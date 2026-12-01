@@ -45,8 +45,8 @@ import db
 import db.queries as queries
 from config import settings
 from handlers.ingest_filter import is_self_destructing
-from handlers.media_filter import media_kind, media_size
-from utils.media_files import sweep_orphans
+from handlers.media_filter import media_file_name, media_kind, media_size
+from utils.media_files import clean_file_name, sweep_orphans
 from utils.worker_paths import media_dir, media_relative_path
 
 logger = logging.getLogger(__name__)
@@ -138,7 +138,12 @@ async def _fetch_and_store(client: Any, user_id: int, job: dict[str, Any], limit
 
         os.replace(partial, final)
         mime_type = getattr(getattr(message, "file", None), "mime_type", None)
-        return "stored", {"file_path": media_relative_path(user_id, media_id), "mime_type": mime_type, "size_bytes": actual}
+        return "stored", {
+            "file_path": media_relative_path(user_id, media_id),
+            "mime_type": mime_type,
+            "size_bytes": actual,
+            "file_name": clean_file_name(media_file_name(message)),
+        }
     except (FloodWaitError, asyncio.CancelledError):
         raise
     except OSError as exc:

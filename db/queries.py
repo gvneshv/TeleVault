@@ -82,6 +82,30 @@ def _message_media_ready(conn: Connection) -> bool:
     return present
 
 
+# message_media.file_name came with migration f3a9c1e7d482, later than the table itself; probed like the chats columns below.
+_archives_with_media_file_name: set[str] = set()
+
+
+def media_has_file_name(conn: Connection) -> bool:
+    """True when this archive's message_media has the file_name column (migration f3a9c1e7d482).
+    Quiet when it has not (names are then neither stored nor shown); once seen, never probed again for that database.
+    pg_attribute rather than information_schema for the reason given at _chats_column_exists."""
+    name = conn.engine.url.database or ""
+    if name in _archives_with_media_file_name:
+        return True
+    present = bool(
+        conn.execute(
+            sql_text(
+                "SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('public.message_media') "
+                "AND attname = 'file_name' AND NOT attisdropped)"
+            )
+        ).scalar()
+    )
+    if present:
+        _archives_with_media_file_name.add(name)
+    return present
+
+
 # The file-type policy (media_skipped_kinds), the 'skipped' media status and chats.media_walked_id all arrived in ONE migration (e2b7c4d9a613),
 # so one probe on the policy table answers for all three.
 # Probed like the tables above: quiet, positive answers cached per database.
@@ -959,10 +983,12 @@ def finish_media(
     file_path: str | None = None,
     mime_type: str | None = None,
     size_bytes: int | None = None,
+    file_name: str | None = None,
 ) -> bool:
     """
     Settle a pending job: record what became of its file (`status`, see db/schema.py's message_media for the meanings).
     `size_bytes` replaces the declared size only when given (the real size of a stored file); a refused file keeps the size Telegram declared.
+    `file_name` is the sender's file name, already cleaned (utils.media_files.clean_file_name); ignored on an archive without the column.
 
     Returns False when no pending row was changed: the message was deleted from the archive while the file was downloading
     (ON DELETE CASCADE removed the row), or another process settled it first.
@@ -971,10 +997,17 @@ def finish_media(
     row = conn.execute(
         sql_text(
             "UPDATE message_media SET status = :status, file_path = :file_path, mime_type = :mime_type, "
-            "size_bytes = COALESCE(:size_bytes, size_bytes) "
+            f"size_bytes = COALESCE(:size_bytes, size_bytes){', file_name = :file_name' if media_has_file_name(conn) else ''} "
             "WHERE id = :id AND status = 'pending' RETURNING id"
         ),
-        {"id": media_id, "status": status, "file_path": file_path, "mime_type": mime_type, "size_bytes": size_bytes},
+        {
+            "id": media_id,
+            "status": status,
+            "file_path": file_path,
+            "mime_type": mime_type,
+            "size_bytes": size_bytes,
+            **({"file_name": file_name} if media_has_file_name(conn) else {}),
+        },
     ).first()
     _commit(conn)
     return row is not None

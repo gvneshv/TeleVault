@@ -253,8 +253,12 @@ message_media = Table(
     Column("mime_type", Text),
     Column("size_bytes", BigInteger),
     Column("file_path", Text),
+    # The name the sender gave the file, cleaned (utils.media_files.clean_file_name); NULL for photos, voice messages and files saved before the column existed.
+    # Only used as the name offered on download and shown in the chat; the file on disk is always named by the row id.
+    Column("file_name", Text),
     Column("created_at", TIMESTAMP(timezone=True), server_default=func.now()),
     CheckConstraint("kind IN ('photo', 'video', 'voice', 'audio', 'document')", name="ck_message_media_kind"),
+    CheckConstraint("file_name IS NULL OR char_length(file_name) BETWEEN 1 AND 255", name="ck_message_media_file_name"),
     CheckConstraint(
         "status IN ('pending', 'stored', 'too_large', 'disk_full', 'unavailable', 'failed', 'skipped')",
         name="ck_message_media_status",
