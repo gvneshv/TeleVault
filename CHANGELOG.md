@@ -29,6 +29,14 @@ Until step 1 is done nothing breaks: the archiver records no name history, ignor
 - Web shell: service worker cache **v66**; two new shell files (`media-view.js`, `call-labels.js`). Nothing to migrate (step 5 reads columns that already exist).
 - Known limits: the original file name of a document is not stored; a PDF is downloaded, not opened in the page; backup of `data/` is still not part of `scripts/backup.py`.
 
+### Added / changed - saving a file under its own name, opening photos and PDFs, a hint why some files can only be saved
+
+- **The sender's file name is kept.** New column `message_media.file_name` (migration `f3a9c1e7d482`; **run `python scripts/migrate_archives.py` once** to add it to existing archives - until then everything works, files just have no name). The downloader records the name Telegram reports, cleaned (`utils.media_files.clean_file_name`: path parts, control and right-to-left-override characters, Windows-forbidden characters and over-long names are dealt with). Files saved before the migration keep no name; nothing goes back to Telegram for them.
+- **Save means one file, with its real name and extension.** `GET /api/media/file/{id}` sends `Content-Disposition` with the name (UTF-8, so Ukrainian names survive); a file without one is `televault-<id>.<ext>`, the extension now also taken from its saved MIME type (a nameless zip is `.zip`, not `.bin`). Message lists carry the name as `media_name`.
+- **Plain text opens as text.** `.txt`, `.md`, `.csv` and `.log` are allowed inline, but only as `text/plain` and only when the bytes really are UTF-8 text; HTML, spreadsheets, Word files and archives are still never opened inside the app, only saved.
+- **Chat view.** A document shows its name and size with "Save" and, for PDF and text, "Open" (a new tab); other files get a "?" that says why they can only be saved. Clicking a photo opens it large with Save and Close; videos, voice messages and audio get a small "Save" under the player. The old two-step "Open file" then "Save to this device" is gone.
+- Service worker cache is now v69.
+
 ### Fixed / changed - a backfill that visibly keeps running, small Files card touch-ups
 
 - **Backfill progress while messages are skipped.** The progress bar counts finished chats and the status file was only written between chats, so a long chat whose messages were all skipped (already archived, outside the mode, ...) showed no movement for minutes and looked hung. The run now publishes `messages_checked` and `messages_stored` every 100 messages (one page of history), the Backfill tab shows "Messages checked: N · saved: M", and a light band slides across the bar while a run is going (off with "reduce motion"). Nothing to migrate; a run started before the update simply has no counter line.
