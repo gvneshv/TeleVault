@@ -29,6 +29,12 @@ Until step 1 is done nothing breaks: the archiver records no name history, ignor
 - Web shell: service worker cache **v66**; two new shell files (`media-view.js`, `call-labels.js`). Nothing to migrate (step 5 reads columns that already exist).
 - Known limits: the original file name of a document is not stored; a PDF is downloaded, not opened in the page; backup of `data/` is still not part of `scripts/backup.py`.
 
+### Fixed / changed - a backfill that visibly keeps running, small Files card touch-ups
+
+- **Backfill progress while messages are skipped.** The progress bar counts finished chats and the status file was only written between chats, so a long chat whose messages were all skipped (already archived, outside the mode, ...) showed no movement for minutes and looked hung. The run now publishes `messages_checked` and `messages_stored` every 100 messages (one page of history), the Backfill tab shows "Messages checked: N · saved: M", and a light band slides across the bar while a run is going (off with "reduce motion"). Nothing to migrate; a run started before the update simply has no counter line.
+- **Files card.** The archiver note lost its coloured left stripe, "Stop saving" and "Try again" got space above and below, and the Ukrainian note now reads "Архіватор зберігає файли по одному і неквапливо...".
+- Service worker cache is now v68.
+
 ### Added / Fixed - saving files you can follow, backfill of several chats, reload and chat-view fixes
 
 - **Settings -> Files says who saves the files.** Files are downloaded by the archiver only while it runs; the card now says so, framed in red when it is stopped (and follows the sidebar button at once). While files are waiting and the archiver runs, a small animated curve (`web/js/lib/curve-loader.js`, the "Original Thinking" loader from paidax01's math-curve-loaders, free to use) sits beside the counts, and the card re-reads them every 30 seconds without redrawing the rest of the page. When nothing waits any more it says "Finished", also when some files could not be saved.
