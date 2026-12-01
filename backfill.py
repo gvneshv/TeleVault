@@ -115,7 +115,7 @@ import sys
 import time
 
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence
 
 from datetime import datetime, timezone
 
@@ -144,6 +144,11 @@ logger = logging.getLogger(__name__)
 # Log a progress line every this many messages processed within a single chat - large channels/years of history can take a long time,
 # and a completely silent script for that long looks hung even when it isn't.
 PROGRESS_INTERVAL = 500
+
+# Tell the web UI how far the walk of one chat has got every this many messages - one page of Telegram's history (100), so about once per page fetched.
+# The progress bar counts finished CHATS, so without this a long chat whose messages are all skipped (already archived, say) changes nothing the UI can see for minutes,
+# and a working run looks hung.
+STATUS_INTERVAL = 100
 
 # Pause between two pages of 100 messages of one chat (Telethon's wait_time).
 # See "Pacing" in the module docstring.
@@ -378,11 +383,19 @@ def _record_markers(conn, chat_id: int, last_seen_id: int, mode: str) -> None:
 
 
 async def backfill_chat(
-    client: TelegramClient, conn, chat, limit: int | None, min_id: int | None = None, mode: str = "all"
+    client: TelegramClient,
+    conn,
+    chat,
+    limit: int | None,
+    min_id: int | None = None,
+    mode: str = "all",
+    on_progress: Callable[[int, int], None] | None = None,
 ) -> tuple[int, int]:
     """
     Archive a chat's history - either all of it, or (the default, see backfill.py's module docstring) only messages newer than min_id.
     `mode` says what to fetch: "all", "text" or "media" (see MODES).
+    `on_progress(processed, stored)` is called every STATUS_INTERVAL messages with this chat's counts so far (skipped messages included in `processed`),
+    so the caller can publish liveness while a long chat is still being walked.
 
     Returns (stored, skipped).
     skipped covers both "already archived" (INSERT OR IGNORE no-op) and "nothing worth archiving" (media, stickers, unsupported service messages)
@@ -468,6 +481,8 @@ async def backfill_chat(
             logger.info(
                 f"  ...{processed} messages processed so far ({stored} stored)."
             )
+        if on_progress is not None and processed % STATUS_INTERVAL == 0:
+            on_progress(processed, stored)
 
         # A message that is set to self-destruct (chat auto-delete timer, view-once media) is never archived - same rule as the live handlers.
         # A timer message that is still around when history is fetched is simply not yet expired; keeping it would keep it from disappearing.
@@ -631,6 +646,10 @@ async def run(
         "chats_total": None,
         "chats_done": 0,
         "current_chat": None,
+        # Live counters for the whole run: every message looked at (skipped ones included) and how many of them were stored.
+        # They move while a chat is still being walked, unlike chats_done, so the UI can show the run is alive.
+        "messages_checked": 0,
+        "messages_stored": 0,
     }
     _write_status(status)
 
@@ -736,6 +755,15 @@ async def run(
         stored = skipped = 0
         failed = False
         blocked = False
+        checked_before = status["messages_checked"]
+        stored_before = status["messages_stored"]
+
+        def report(processed: int, stored_so_far: int) -> None:
+            # max(): after a flood wait the retry resumes from the chat's marker and counts from zero again - the shown numbers must never go backwards.
+            status["messages_checked"] = max(status["messages_checked"], checked_before + processed)
+            status["messages_stored"] = max(status["messages_stored"], stored_before + stored_so_far)
+            _write_status(status)
+
         for attempt in range(1, MAX_FLOOD_RETRIES + 1):
             try:
                 status["current_chat"] = name
@@ -756,7 +784,7 @@ async def run(
                 chat_min_id = None if force_full else _resume_min_id(conn, utils.get_peer_id(chat), mode)
                 fetched_since_pause = True
                 stored, skipped = await backfill_chat(
-                    client, conn, chat, limit, min_id=chat_min_id, mode=mode
+                    client, conn, chat, limit, min_id=chat_min_id, mode=mode, on_progress=report
                 )
                 break
             except FloodWaitError as e:
@@ -824,6 +852,9 @@ async def run(
         logger.info(f"  '{name}': {stored} stored, {skipped} skipped.")
         total_stored += stored
         total_skipped += skipped
+        # Every processed message ended up stored or skipped, so this is the exact total for the chat (the periodic report lags by up to a page).
+        status["messages_checked"] = max(status["messages_checked"], checked_before + stored + skipped)
+        status["messages_stored"] = max(status["messages_stored"], stored_before + stored)
         status["chats_done"] += 1
         _write_status(status)
 
