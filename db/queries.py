@@ -1128,6 +1128,10 @@ def requeue_media(conn: Connection, statuses: Sequence[str] = RETRYABLE_MEDIA_ST
     """
     Put refused or failed files back in the download queue ('pending'); returns how many rows were requeued.
 
+    The file-type choice still decides: a file of a kind that is switched off in Settings -> Files goes to 'skipped' instead (not counted in the result),
+    exactly as a new file of that kind would.
+    Without this, "Try again" downloaded files of a kind the owner had switched off.
+
     Only the statuses in RETRYABLE_MEDIA_STATUSES are accepted (ValueError otherwise): a stored file must never be queued again, and an
     'unavailable' one would only cost a request that cannot succeed.
     The declared size is kept, so a file that is still over a limit is refused again without any traffic (media_downloader.refusal()).
@@ -1141,10 +1145,15 @@ def requeue_media(conn: Connection, statuses: Sequence[str] = RETRYABLE_MEDIA_ST
         conn.rollback()
         return 0
     try:
-        count = conn.execute(
-            sql_text("UPDATE message_media SET status = 'pending' WHERE status = ANY(:statuses)"),
+        off = "kind IN (SELECT kind FROM media_skipped_kinds)" if media_policy_ready(conn) else "FALSE"
+        outcomes = conn.execute(
+            sql_text(
+                f"UPDATE message_media SET status = CASE WHEN {off} THEN 'skipped' ELSE 'pending' END "
+                "WHERE status = ANY(:statuses) RETURNING status"
+            ),
             {"statuses": list(wanted)},
-        ).rowcount
+        ).scalars().all()
+        count = outcomes.count("pending")
         _commit(conn)
     except Exception:
         conn.rollback()
@@ -1158,8 +1167,10 @@ def stop_pending_media(conn: Connection) -> int:
 
     This is the "Stop saving files" button of Settings -> Files.
     The file-type choice is left as it is, so files that arrive LATER are still queued; only what waits right now is withheld.
-    A download already in progress finishes (it is one file, and its outcome is recorded normally).
-    Nothing is deleted, and stored files are never touched.
+    A download that is running at that moment is withheld too: its row is still 'pending' until the file is finished, so it becomes 'skipped' here,
+    and when the downloader then cannot record 'stored' it discards the half-fetched file (media_downloader.process_one). The same happens when
+    save_media_policy() switches that file's kind off during its download.
+    Nothing already stored is deleted or touched.
     Undoing it is what saving the file types again does: save_media_policy() puts 'skipped' files of every switched-on kind back in the queue.
     Returns 0 on an archive without the message_media table.
     """

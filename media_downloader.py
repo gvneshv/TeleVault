@@ -196,10 +196,15 @@ async def process_next(
 
     recorded = await asyncio.to_thread(_finish, media_id, status, **details)
     if not recorded:
-        # The message was deleted from the archive while we were downloading (its row went with it): nobody refers to the file any more.
+        # The row is no longer 'pending': the message was deleted from the archive while we were downloading (its row went with it),
+        # or the owner pressed "Stop saving" / switched this file type off (the row became 'skipped').
+        # Either way nobody wants the file now.
         if status == "stored":
             (media_dir(user_id) / str(media_id)).unlink(missing_ok=True)
-        logger.info("Media record %s was removed from the archive before its download finished; the file was discarded.", media_id)
+        logger.info(
+            "Media record %s changed while its file was downloading (message deleted, Stop saving pressed or its file type switched off); the file was discarded.",
+            media_id,
+        )
     else:
         logger.info("Media record %s: %s.", media_id, status)
     return Outcome(status, used_telegram)

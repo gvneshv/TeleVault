@@ -117,6 +117,13 @@ class TestRequeue:
         assert q.requeue_media(archive.conn, ["disk_full"]) == 1
         assert self.statuses(archive.conn) == [(1, "pending"), (2, "too_large"), (3, "pending"), (4, "failed"), (5, "unavailable"), (6, "stored")]
 
+    def test_a_file_of_a_switched_off_kind_is_set_aside_not_queued(self, archive):
+        """Try again must obey the file-type choice like any new file does (it used to queue a switched-off kind for download)."""
+        self.seed(archive.conn)
+        q.save_media_policy(archive.conn, ["photo", "voice", "audio", "document"])  # video OFF; every seeded file is a video
+        assert q.requeue_media(archive.conn) == 0
+        assert self.statuses(archive.conn) == [(1, "skipped"), (2, "skipped"), (3, "skipped"), (4, "skipped"), (5, "unavailable"), (6, "stored")]
+
     def test_the_declared_size_is_kept_so_a_still_over_limit_file_is_refused_without_traffic(self, archive):
         self.seed(archive.conn)
         q.requeue_media(archive.conn)

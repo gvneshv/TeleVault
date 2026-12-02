@@ -318,6 +318,23 @@ class TestEndings:
         assert conn.execute(sa.text("SELECT COUNT(*) FROM message_media")).scalar() == 0
         assert files(data_dir) == []
 
+    @pytest.mark.parametrize("how", ["stop", "kind_off"])
+    def test_stopping_or_switching_the_kind_off_mid_download_discards_that_file_too(self, conn, data_dir, how):
+        """The row is still 'pending' while its file downloads, so Stop saving / saving the file types flips it to 'skipped' under the downloader's hands.
+        The half-finished file must then be thrown away (nobody wants it), and the row must stay 'skipped', not become 'stored'."""
+        media_id = enqueue(conn, 5)
+        client = FakeClient({5: telegram_message(file_media(VIDEO))})
+        def interfere() -> None:
+            if how == "stop":
+                q.stop_pending_media(conn)
+            else:
+                q.save_media_policy(conn, ["photo", "voice", "audio", "document"])
+
+        client.during_download = interfere
+        run(client)
+        assert row(conn, media_id).status == "skipped" and files(data_dir) == []
+        q.save_media_policy(conn, list(q.MEDIA_KINDS))  # the archive database is shared by this module's tests
+
     def test_shutting_down_mid_download_leaves_no_partial_file(self, conn, data_dir):
         media_id = enqueue(conn, 5)
         client = FakeClient({5: telegram_message(file_media(VIDEO))})
