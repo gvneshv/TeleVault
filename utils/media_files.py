@@ -229,5 +229,8 @@ def sniff_media_type(
     name_extension = (file_name or "").rpartition(".")[2].lower() if "." in (file_name or "") else ""
     claims_text = name_extension in TEXT_EXTENSIONS or (mime_type or "").split(";")[0].strip().lower() in _TEXT_MIME_TYPES
     if claims_text and _looks_like_text(path):
-        return "text/plain; charset=utf-8", name_extension if name_extension in TEXT_EXTENSIONS else "txt", True
+        # The extension of the name when it has a text one; else the MIME type's ("text/markdown" -> "md", so a nameless markdown file is not saved as .txt); else "txt".
+        mime_extension = _extension_from_mime(mime_type)
+        chosen = name_extension if name_extension in TEXT_EXTENSIONS else (mime_extension if mime_extension in TEXT_EXTENSIONS else "txt")
+        return "text/plain; charset=utf-8", chosen, True
     return "application/octet-stream", _extension_from_mime(mime_type) or "bin", False

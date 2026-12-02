@@ -114,9 +114,11 @@ class TestSniffingText:
         path = put(7, "10", "Привіт, world\n".encode())
         assert sniff_media_type(path, "document", file_name=name) == ("text/plain; charset=utf-8", ext, True)
 
-    def test_a_text_mime_type_alone_is_enough(self):
+    def test_a_text_mime_type_alone_is_enough_and_gives_its_own_extension(self):
         path = put(7, "11", b"# title\n")
-        assert sniff_media_type(path, "document", mime_type="text/markdown") == ("text/plain; charset=utf-8", "txt", True)
+        assert sniff_media_type(path, "document", mime_type="text/markdown") == ("text/plain; charset=utf-8", "md", True)
+        assert sniff_media_type(path, "document", mime_type="text/csv")[1] == "csv"
+        assert sniff_media_type(path, "document", mime_type="text/plain")[1] == "txt"
 
     @pytest.mark.parametrize("body", [b"<html><script>alert(1)</script></html>", b"<svg onload=alert(1)>"])
     def test_html_is_never_shown_even_when_it_claims_to_be_text(self, body):
@@ -187,4 +189,3 @@ class TestContentDisposition:
     def test_the_header_has_no_quote_or_line_break_to_break_out_of(self):
         header = content_disposition("inline", clean_file_name('a"b\r\nSet-Cookie: x=1.txt') or "")
         assert "\n" not in header and "\r" not in header and header.count('"') == 2
-
