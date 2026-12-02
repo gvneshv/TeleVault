@@ -7,10 +7,10 @@
  *
  * What is loaded when:
  *   - photos: automatically, once they scroll near the screen (IntersectionObserver) - a photo is small and the owner expects to see it;
- *     clicking one opens it large (a lightbox) with a Save button;
+ *     clicking one opens it large (a lightbox) with a Save button, and a Save button sits under it too;
  *   - video, voice, audio: only after a click ("Play ..."), then a player and a Save button.
  *     A chat can hold hundreds of them, and a video is large;
- *   - documents: a box with the file's name and size and two buttons, "Save" and (only for PDF and plain text) "Open".
+ *   - documents: a box with the file's name and size and "Save", "Open" (only for PDF and plain text) and a "?" saying what opens and why the rest does not.
  *     Nothing is fetched until a button is pressed.
  *
  * Saving is always ONE file, under the sender's own name (message.media_name; for files without one the server's `televault-<id>.<ext>`).
@@ -90,9 +90,8 @@ function renderDocumentBlock(message, size) {
   const openButton = canOpen
     ? `<button type="button" class="cv-media__view">${escapeHtml(t("media.open"))}</button>`
     : "";
-  const why = canOpen
-    ? ""
-    : `<button type="button" class="cv-media__why" aria-expanded="false" title="${escapeHtml(t("media.why.label"))}" aria-label="${escapeHtml(t("media.why.label"))}">?</button>`;
+  // On every document, not only the save-only ones: the hint says which kinds open and why the rest do not.
+  const why = `<button type="button" class="cv-media__why" aria-expanded="false" title="${escapeHtml(t("media.why.label"))}" aria-label="${escapeHtml(t("media.why.label"))}">?</button>`;
   return `<div class="cv-media cv-media--document" data-media-id="${Number(message.id)}" data-kind="document" data-state="idle" data-name="${escapeHtml(name)}">
       <div class="cv-media__file"><span class="cv-media__filename">${escapeHtml(name || t("messages.media.document"))}</span>${sizeText}</div>
       <div class="cv-media__buttons">${openButton}<button type="button" class="cv-media__save">${escapeHtml(t("media.save"))}</button>${why}</div>
@@ -163,6 +162,7 @@ function fetchFile(id) {
       const blob = await res.blob();
       const entry = {
         url: URL.createObjectURL(blob),
+        blob,
         type: blob.type || "application/octet-stream",
         filename: filenameFromDisposition(
           res.headers.get("Content-Disposition"),
@@ -191,7 +191,8 @@ function showEntry(box, entry) {
   let inner;
   if (major === "image") {
     // A button around the picture: reachable by keyboard, and clicking it opens the large view (Save is there).
-    inner = `<button type="button" class="cv-media__zoom" title="${escapeHtml(t("media.zoom"))}" aria-label="${escapeHtml(t("media.zoom"))}"><img class="cv-media__img" src="${url}" alt="${escapeHtml(t("messages.media." + kind))}" loading="lazy"></button>`;
+    inner = `<button type="button" class="cv-media__zoom" title="${escapeHtml(t("media.zoom"))}" aria-label="${escapeHtml(t("media.zoom"))}"><img class="cv-media__img" src="${url}" alt="${escapeHtml(t("messages.media." + kind))}" loading="lazy"></button>
+      <button type="button" class="cv-media__save cv-media__save--wide">${escapeHtml(t("media.save"))}</button>`;
   } else if (major === "video") {
     inner = `<video class="cv-media__video" src="${url}" controls preload="metadata" playsinline></video>${saveButton}`;
   } else if (major === "audio") {
@@ -205,13 +206,20 @@ function showEntry(box, entry) {
 
 /** Hand a fetched file to the browser's download, under the sender's name when the message list gave one. */
 function triggerDownload(entry, name) {
+  // Saved as application/octet-stream whatever the file is:
+  // with a typed blob a browser may pick the extension from the type instead of the name (a .md as text/plain -> .txt).
+  // Defensive - not reproduced in headless Chrome on Linux, where the name was kept either way.
+  const saveUrl = URL.createObjectURL(
+    new Blob([entry.blob], { type: "application/octet-stream" }),
+  );
   const link = document.createElement("a");
-  link.href = entry.url;
+  link.href = saveUrl;
   link.download = name || entry.filename;
   link.hidden = true;
   document.body.append(link);
   link.click();
   link.remove();
+  setTimeout(() => URL.revokeObjectURL(saveUrl), 60_000);
 }
 
 /** Show an error line in a box that stays on the page (documents, players); the next click removes it. */

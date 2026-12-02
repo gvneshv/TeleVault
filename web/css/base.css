@@ -1536,6 +1536,11 @@ Shared by the collapsed rail and the phone top bar below. */
   line-height: 1.4;
 }
 
+/* The native tick's default top margin (3px) sat it 1px below the middle of the first line of text (measured in Chrome); 2px centres it. */
+.retention-keep input[type="checkbox"] {
+  margin-top: 2px;
+}
+
 /* Backfill dialog: the chat picker is a list of ticks (nothing ticked = every chat, shown by the first line being ticked). */
 .backfill-chats {
   margin: 0 0 12px;
@@ -1659,8 +1664,9 @@ currentColor, so it follows the theme. */
 }
 
 .files-usage__bar {
-  height: 8px;
-  border-radius: 4px;
+  height: 10px;
+  border: 1px solid var(--color-ink-muted);
+  border-radius: 5px;
   background: var(--color-track);
   overflow: hidden;
 }
@@ -1742,6 +1748,15 @@ currentColor, so it follows the theme. */
 }
 
 /* The photo is a button (keyboard-reachable, opens the large view) that must look like nothing but the picture. */
+.cv-media__save--wide {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  margin-top: 6px;
+  padding: 5px 10px;
+  font-size: 0.9em;
+}
+
 .cv-media__zoom {
   display: block;
   padding: 0;
@@ -1842,6 +1857,32 @@ currentColor, so it follows the theme. */
    Without their own margins the button touched the progress text above it (a flex row with no bottom margin) and the hint below it. */
 .files-usage .settings-actions {
   margin: 14px 0 10px;
+}
+
+/* The queue section is its own block under the file-type ticks and their Save button, so the "Save" and "Try again" buttons are not read as one group. */
+.files-usage {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid color-mix(in srgb, var(--color-ink-muted) 45%, transparent);
+}
+
+.files-usage__title {
+  margin: 0 0 10px;
+  font-size: 14px;
+}
+
+/* One action = its result note, its button and its explanation; groups are spaced apart. */
+.files-action {
+  margin-top: 18px;
+}
+
+.files-action .settings-help {
+  margin: 0 0 8px;
+}
+
+/* Automatic cleanup: the preview button, the confirm button and "turn off" are stacked; without this they touched. */
+.settings-card--retention .settings-actions {
+  margin-top: 12px;
 }
 
 .settings-refresh-btn {

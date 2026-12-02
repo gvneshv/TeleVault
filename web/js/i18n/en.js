@@ -56,9 +56,9 @@ export const en = {
   "media.save": "Save",
   "media.close": "Close",
   "media.zoom": "Enlarge photo",
-  "media.why.label": "Why can this file only be saved?",
+  "media.why.label": "Which files can be opened here?",
   "media.why.text":
-    "For your safety, TeleVault does not open files such as .xlsx, .docx, .zip or .html inside the app: a file archived from a chat could hide a script. Save it and open it on your device.",
+    "TeleVault only opens PDF and plain-text files (.txt, .md, .csv, .log) in the browser. Other files, such as .xlsx, .docx, .zip or .html, can only be saved: a file archived from a chat could hide a script. Save it and open it on your device.",
   "media.loading": "Loading...",
   "media.loadFailed": "Could not load the file. Press the button to try again.",
   "media.status.pending": "waiting to be saved",
@@ -78,6 +78,9 @@ export const en = {
     "{n} could not be saved (too large, storage full or failed). The size limit for one file is {max}.",
   "settings.filesRetry": "Try again",
   "settings.filesRetrying": "Queuing...",
+  "settings.filesQueueTitle": "Storage and queue",
+  "settings.devicesLogoutNote":
+    "Ending the session of a device, or of all other devices, signs that device out of Telegram. It does not sign anyone out of TeleVault: your TeleVault login is separate and stays as it is.",
   "settings.filesRetried": "{n} files were put back in the queue.",
   "settings.filesRetryHelp":
     "Files that are still over a limit are refused again.",
@@ -378,9 +381,9 @@ export const en = {
   "settings.filesStop": "Stop saving",
   "settings.filesStopping": "Stopping…",
   "settings.filesStopHelp":
-    "Takes the waiting files out of the queue. A file that is being downloaded right now still finishes. To queue them again, press Save below.",
+    "Takes the waiting files out of the queue. A file that is being downloaded right now still finishes. To queue them again, press Save above.",
   "settings.filesStopped":
-    "{n} waiting files were taken out of the queue. Press Save to queue them again.",
+    "{n} waiting files were taken out of the queue. Press Save above to queue them again.",
   "settings.dataTitle": "Delete all stored data",
   "settings.dataIntro":
     "Empties the archive: every stored message (with edit history and deleted-message copies), every chat and the people seen. Kept: the list of chats not archived, your own names for people, and which account this archive belongs to. Messages that arrive later are stored again as usual. This cannot be undone. It does not delete your TeleVault account.",

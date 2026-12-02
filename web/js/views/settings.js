@@ -264,6 +264,7 @@ function renderDevicesCard() {
     <section class="settings-card settings-card--devices" id="devices-card">
       <h2>${t("settings.devicesTitle")}</h2>
       <p class="settings-help">${t("settings.devicesIntro")}</p>
+      <p class="settings-help">${t("settings.devicesLogoutNote")}</p>
       <div class="settings-actions">
         <button type="button" id="devices-load" class="${s.list === null ? "modal__btn modal__btn--primary" : "settings-refresh-btn"}" ${busy ? "disabled" : ""}>${label}</button>
       </div>
@@ -1077,7 +1078,7 @@ function renderRetentionResult() {
     : t("settings.retentionTurnOn");
   if (p.count === 0) {
     return `<p class="settings-help retention-result">${t("settings.retentionNothing")}</p>
-      <button type="button" id="retention-save" class="modal__btn modal__btn--primary" ${busy ? "disabled" : ""}>${saveLabel}</button>`;
+      <div class="settings-actions"><button type="button" id="retention-save" class="modal__btn modal__btn--primary" ${busy ? "disabled" : ""}>${saveLabel}</button></div>`;
   }
   const text = t("settings.retentionWould")
     .replace("{count}", String(p.count))
@@ -1085,9 +1086,9 @@ function renderRetentionResult() {
     .replace("{from}", formatDate(p.oldest))
     .replace("{to}", formatDate(p.newest));
   return `<p class="settings-help retention-result" role="status">${escapeHtml(text)}</p>
-    <button type="button" id="retention-save" class="modal__btn modal__btn--danger" ${busy ? "disabled" : ""}>${
+    <div class="settings-actions"><button type="button" id="retention-save" class="modal__btn modal__btn--danger" ${busy ? "disabled" : ""}>${
       s.busy === "save" ? t("settings.retentionSaving") : saveLabel
-    }</button>`;
+    }</button></div>`;
 }
 
 function renderRetentionCard() {
@@ -1483,33 +1484,49 @@ function renderFilesUsage() {
     s.stopped !== null
       ? `<p class="settings-help retention-notice" role="status">${escapeHtml(fill(t("settings.filesStopped"), { n: s.stopped }))}</p>`
       : "";
-  const stop = waiting
-    ? `<div class="settings-actions">
+  // Each action is its own group: its result note, its button, its explanation - so it is clear which text belongs to which button.
+  const stop =
+    waiting || stopped
+      ? `<div class="files-action">
+      ${stopped}
+      ${
+        waiting
+          ? `<div class="settings-actions">
         <button type="button" id="files-stop" class="modal__btn" ${s.stopping ? "disabled" : ""}>${t(s.stopping ? "settings.filesStopping" : "settings.filesStop")}</button>
       </div>
       <p class="settings-help">${t("settings.filesStopHelp")}</p>`
-    : "";
+          : ""
+      }
+    </div>`
+      : "";
   const retried =
     s.retried !== null
       ? `<p class="settings-help retention-notice" role="status">${escapeHtml(fill(t("settings.filesRetried"), { n: s.retried }))}</p>`
       : "";
-  const retry = refused
-    ? `<div class="settings-actions">
+  const retry =
+    refused || retried
+      ? `<div class="files-action">
+      ${retried}
+      ${
+        refused
+          ? `<div class="settings-actions">
         <button type="button" id="files-retry" class="modal__btn" ${s.retrying ? "disabled" : ""}>${t(s.retrying ? "settings.filesRetrying" : "settings.filesRetry")}</button>
       </div>
       <p class="settings-help">${t("settings.filesRetryHelp")}</p>`
-    : "";
+          : ""
+      }
+    </div>`
+      : "";
   return `
     <div class="files-usage">
+      <h3 class="files-usage__title">${t("settings.filesQueueTitle")}</h3>
       <div class="files-usage__bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}" aria-label="${escapeHtml(label)}">
         <div class="files-usage__fill" style="width:${percent}%"></div>
       </div>
       <p class="settings-help">${escapeHtml(label)}</p>
       ${progress}
       ${done}
-      ${stopped}
       ${stop}
-      ${retried}
       ${retry}
     </div>`;
 }
@@ -1550,12 +1567,12 @@ function renderFilesCard() {
         ).join("")}
       </div>
       ${none ? `<p class="settings-help">${t("settings.filesNone")}</p>` : ""}
-      ${renderFilesUsage()}
       <div class="settings-actions">
         <button type="button" id="files-save" class="modal__btn modal__btn--primary" ${s.busy ? "disabled" : ""}>
           ${s.busy ? t("settings.filesSaving") : t("settings.filesSave")}
         </button>
       </div>
+      ${renderFilesUsage()}
     `;
   }
   return `

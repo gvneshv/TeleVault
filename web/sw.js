@@ -120,9 +120,12 @@
  * css/base.css (no left stripe on the archiver note, spacing around "Stop saving"/"Try again", the moving band) and i18n/{en,uk}.js; no file added or removed.
  * v69 (saving and opening files): changed js/lib/media-view.js (document box with name, Save/Open and the "?" hint, photo large view, Save under players),
  * css/base.css and i18n/{en,uk}.js (the removed media.download.document / media.saveToDevice, the new media.open/save/close/zoom/why.*); no file added or removed.
+ * v70 (Files card regrouped, photo Save button, "?" on every document):
+ * changed js/views/settings.js (queue section apart from the file-type Save, devices note, cleanup buttons),
+ * js/lib/media-view.js, css/base.css and i18n/{en,uk}.js (new settings.filesQueueTitle / settings.devicesLogoutNote, reworded media.why.*); no file added or removed.
  */
 
-const CACHE_NAME = "televault-shell-v69";
+const CACHE_NAME = "televault-shell-v70";
 const SHELL_FILES = [
   "/",
   "/index.html",

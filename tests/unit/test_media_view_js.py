@@ -75,7 +75,7 @@ def test_a_stored_file_gets_a_button_that_names_the_action_and_the_size(js_dir):
 
 def test_a_document_shows_its_name_and_size_with_save_and_a_reason_when_it_cannot_be_opened(js_dir):
     out = run(js_dir, [msg("document", size=48_000, name="Звіт 2026.xlsx")])
-    for lang, save, why in (("en", "Save", "Why can this file only be saved?"), ("uk", "Зберегти", "Чому цей файл можна лише зберегти?")):
+    for lang, save, why in (("en", "Save", "Which files can be opened here?"), ("uk", "Зберегти", "Які файли можна відкрити тут?")):
         box = out[lang]["boxes"][0]
         assert "Звіт 2026.xlsx" in box and "48 " in box
         assert f">{save}</button>" in box and "cv-media__view" not in box  # xlsx is never opened inside the app
@@ -86,7 +86,8 @@ def test_a_document_shows_its_name_and_size_with_save_and_a_reason_when_it_canno
 @pytest.mark.parametrize("name", ["report.pdf", "NOTES.TXT", "readme.md", "data.csv", "run.log"])
 def test_pdf_and_plain_text_can_also_be_opened(js_dir, name):
     box = run(js_dir, [msg("document", name=name)])["en"]["boxes"][0]
-    assert "cv-media__view" in box and ">Open</button>" in box and "cv-media__why" not in box
+    assert "cv-media__view" in box and ">Open</button>" in box
+    assert "cv-media__why" in box  # the "?" is on every document: it says which kinds open and why the rest do not
 
 
 @pytest.mark.parametrize("name", [None, "", "noextension", "page.html", "archive.zip", ".pdf"])
