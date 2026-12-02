@@ -29,6 +29,13 @@ Until step 1 is done nothing breaks: the archiver records no name history, ignor
 - Web shell: service worker cache **v66**; two new shell files (`media-view.js`, `call-labels.js`). Nothing to migrate (step 5 reads columns that already exist).
 - Known limits: the original file name of a document is not stored; a PDF is downloaded, not opened in the page; backup of `data/` is still not part of `scripts/backup.py`.
 
+### Fixed - "Try again" no longer downloads a switched-off file type; clearer notes
+
+- **"Try again" obeys the file-type choice.** It put every refused or failed file back in the queue, including files of a type switched off in Settings -> Files, which were then downloaded. Such files now go to "not saved (switched off or stopped)" like any new file of that type.
+- **What happens to a file that is downloading when you press "Stop saving" or switch its type off:** it is discarded and its row stays "not saved"; the code comment claimed the opposite and the log line called it a deleted message. Both now say what happens (behaviour unchanged, now covered by tests).
+- The note after Save now says which files it queues: everything set aside earlier (a switched-off type, a text-only backfill or "Stop saving") whose type is now on, not only the type you just ticked.
+- Service worker cache is now v71.
+
 ### Changed / fixed - Files card regrouped, Save under photos, "?" on every document, small settings fixes
 
 - **Files card.** The queue part (disk bar, counts, "Stop saving", "Try again", their notes) is now its own "Storage and queue" section *below* the file-type ticks and their Save button, with a divider; before, "Try again" and its hint sat directly above that Save and looked like one group. Each action keeps its note, button and explanation together, and the texts that said "Save below" now say "above". The disk bar got a thin border (it vanished into the background in the dark theme).
