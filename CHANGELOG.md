@@ -29,6 +29,14 @@ Until step 1 is done nothing breaks: the archiver records no name history, ignor
 - Web shell: service worker cache **v66**; two new shell files (`media-view.js`, `call-labels.js`). Nothing to migrate (step 5 reads columns that already exist).
 - Known limits: the original file name of a document is not stored; a PDF is downloaded, not opened in the page; backup of `data/` is still not part of `scripts/backup.py`.
 
+### Changed / fixed - Files card regrouped, Save under photos, "?" on every document, small settings fixes
+
+- **Files card.** The queue part (disk bar, counts, "Stop saving", "Try again", their notes) is now its own "Storage and queue" section *below* the file-type ticks and their Save button, with a divider; before, "Try again" and its hint sat directly above that Save and looked like one group. Each action keeps its note, button and explanation together, and the texts that said "Save below" now say "above". The disk bar got a thin border (it vanished into the background in the dark theme).
+- **Files saved without a stored name** (before the migration, or an archive not migrated yet) with a text MIME type now get that type's extension: `text/markdown` is `.md`, no longer `.txt`. Saving hands the browser the file as `application/octet-stream` so it cannot choose an extension by type (defensive; the rename was not reproduced in Chrome on Linux).
+- **Chat view.** The "?" is on every document and now says which files open (PDF and plain text) and why the rest can only be saved. A photo has a Save button under it, as wide as the picture.
+- **Settings.** The Telegram devices card says that ending a session signs the device out of Telegram, not out of TeleVault. The buttons in Automatic cleanup are spaced apart. The file-type ticks line up with their labels (1 px).
+- Service worker cache is now v70.
+
 ### Added / changed - saving a file under its own name, opening photos and PDFs, a hint why some files can only be saved
 
 - **The sender's file name is kept.** New column `message_media.file_name` (migration `f3a9c1e7d482`; **run `python scripts/migrate_archives.py` once** to add it to existing archives - until then everything works, files just have no name). The downloader records the name Telegram reports, cleaned (`utils.media_files.clean_file_name`: path parts, control and right-to-left-override characters, Windows-forbidden characters and over-long names are dealt with). Files saved before the migration keep no name; nothing goes back to Telegram for them.
