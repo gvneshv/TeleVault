@@ -365,7 +365,7 @@ export const en = {
   "settings.filesSaving": "Saving…",
   "settings.filesSaved": "Saved.",
   "settings.filesSavedQueued":
-    "{n} files that were held back will now be downloaded.",
+    "{n} files that had been set aside (a switched-off type, a text-only backfill or Stop saving) will now be downloaded.",
   "settings.filesSavedSkipped":
     "{n} files that were waiting will not be downloaded.",
   "settings.filesArchiverOn":

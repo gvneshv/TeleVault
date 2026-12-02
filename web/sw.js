@@ -123,9 +123,10 @@
  * v70 (Files card regrouped, photo Save button, "?" on every document):
  * changed js/views/settings.js (queue section apart from the file-type Save, devices note, cleanup buttons),
  * js/lib/media-view.js, css/base.css and i18n/{en,uk}.js (new settings.filesQueueTitle / settings.devicesLogoutNote, reworded media.why.*); no file added or removed.
+ * v71 (clearer "files set aside" note): changed only i18n/{en,uk}.js (settings.filesSavedQueued); no file added or removed.
  */
 
-const CACHE_NAME = "televault-shell-v70";
+const CACHE_NAME = "televault-shell-v71";
 const SHELL_FILES = [
   "/",
   "/index.html",

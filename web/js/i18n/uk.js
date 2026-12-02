@@ -363,7 +363,7 @@ export const uk = {
   "settings.filesSaving": "Збереження…",
   "settings.filesSaved": "Збережено.",
   "settings.filesSavedQueued":
-    "Файли, які було притримано ({n}), тепер буде завантажено.",
+    "Файли, які раніше відклали ({n}) через вимкнений тип, резервне копіювання лише тексту чи «Зупинити збереження», тепер буде завантажено.",
   "settings.filesSavedSkipped":
     "Файли, що чекали ({n}), завантажуватись не будуть.",
   "settings.filesArchiverOn":
