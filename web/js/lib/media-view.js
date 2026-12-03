@@ -13,7 +13,8 @@
  *   - documents: a box with the file's name and size and "Save", "Open" (only for PDF and plain text) and a "?" saying what opens and why the rest does not.
  *     Nothing is fetched until a button is pressed.
  *
- * Saving is always ONE file, under the sender's own name (message.media_name; for files without one the server's `televault-<id>.<ext>`).
+ * Saving is always ONE file, under the sender's own name (message.media_name).
+ * A file without one (photos, voice messages) is saved as `televault-<chat>-<type>-<DDMMYY_HHMMSS>.<ext>` (generatedBaseName), so a folder of them says what each is.
  *
  * Safety: the server only labels a file as image/video/audio/PDF/plain text when its own bytes say so (utils/media_files.sniff_media_type);
  * everything else, HTML and SVG included, arrives as application/octet-stream.
@@ -50,6 +51,37 @@ function extensionOf(name) {
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
 }
 
+/** The words used in a generated file name (not translated: file names are for the file system, and stay the same in every language). */
+const NAME_PARTS = {
+  photo: "photo",
+  video: "video",
+  voice: "audio_message",
+  audio: "audio",
+  document: "file",
+};
+
+const pad2 = (n) => String(n).padStart(2, "0");
+
+/** `televault-<chat>-<type>-<DDMMYY_HHMMSS>`, without extension (the server's name decides that), for a file that has no name of its own.
+ *  The chat is reduced to letters and digits (any script) joined by "_", at most 30 characters; "chat" when nothing is left.
+ *  The time is the message's, in the browser's time zone - the one the chat view shows - so the name matches what the owner sees.
+ *  Not unique by itself (two photos in one second of one chat); the browser then adds " (1)" like for any download. */
+function generatedBaseName(message, chatLabel) {
+  const chat =
+    String(chatLabel ?? "")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 30)
+      .replace(/_+$/, "") || "chat";
+  // new Date(null) is the epoch, not an invalid date, hence the explicit check.
+  const date = new Date(message.date || NaN);
+  const when = Number.isNaN(date.getTime())
+    ? String(message.id)
+    : `${pad2(date.getDate())}${pad2(date.getMonth() + 1)}${pad2(date.getFullYear() % 100)}_${pad2(date.getHours())}${pad2(date.getMinutes())}${pad2(date.getSeconds())}`;
+  return `televault-${chat}-${NAME_PARTS[message.media_kind] ?? "file"}-${when}`;
+}
+
 /** Fetched files kept as blob URLs (id -> {url, type, filename}).
  *  Oldest are dropped (and revoked) beyond this many. */
 const CACHE_LIMIT = 80;
@@ -81,7 +113,7 @@ function formatBytes(n) {
 
 /** A stored document: its name and size, and what can be done with it.
  *  Unlike the other kinds the box is never replaced by the file - the buttons act on it where it stands. */
-function renderDocumentBlock(message, size) {
+function renderDocumentBlock(message, size, chatLabel) {
   const name = typeof message.media_name === "string" ? message.media_name : "";
   const canOpen = OPENABLE_EXTENSIONS.includes(extensionOf(name));
   const sizeText = size
@@ -92,7 +124,7 @@ function renderDocumentBlock(message, size) {
     : "";
   // On every document, not only the save-only ones: the hint says which kinds open and why the rest do not.
   const why = `<button type="button" class="cv-media__why" aria-expanded="false" title="${escapeHtml(t("media.why.label"))}" aria-label="${escapeHtml(t("media.why.label"))}">?</button>`;
-  return `<div class="cv-media cv-media--document" data-media-id="${Number(message.id)}" data-kind="document" data-state="idle" data-name="${escapeHtml(name)}">
+  return `<div class="cv-media cv-media--document" data-media-id="${Number(message.id)}" data-kind="document" data-state="idle" data-name="${escapeHtml(name)}" data-base="${escapeHtml(generatedBaseName(message, chatLabel))}">
       <div class="cv-media__file"><span class="cv-media__filename">${escapeHtml(name || t("messages.media.document"))}</span>${sizeText}</div>
       <div class="cv-media__buttons">${openButton}<button type="button" class="cv-media__save">${escapeHtml(t("media.save"))}</button>${why}</div>
       <p class="cv-media__hint" hidden>${escapeHtml(t("media.why.text"))}</p>
@@ -100,7 +132,7 @@ function renderDocumentBlock(message, size) {
 }
 
 /** The box a message's file goes in, or "" when the message has no file or the archive does not know its state (then the plain kind label is shown). */
-function renderMediaBlock(message) {
+function renderMediaBlock(message, chatLabel = "") {
   const kind = message.media_kind;
   const status = message.media_status;
   if (!KINDS.includes(kind) || !status) return "";
@@ -108,7 +140,7 @@ function renderMediaBlock(message) {
   const size = formatBytes(message.media_size);
 
   if (status === "stored" && kind === "document")
-    return renderDocumentBlock(message, size);
+    return renderDocumentBlock(message, size, chatLabel);
   if (status === "stored") {
     const action =
       kind === "photo" ? "show" : kind === "document" ? "download" : "play";
@@ -116,7 +148,7 @@ function renderMediaBlock(message) {
     const sizeText = size
       ? ` <span class="cv-media__size">${escapeHtml(size)}</span>`
       : "";
-    return `<div class="cv-media cv-media--${kind}" data-media-id="${Number(message.id)}" data-kind="${kind}" data-state="idle">
+    return `<div class="cv-media cv-media--${kind}" data-media-id="${Number(message.id)}" data-kind="${kind}" data-state="idle" data-base="${escapeHtml(generatedBaseName(message, chatLabel))}">
       <button type="button" class="cv-media__open">${label}${sizeText}</button>
     </div>`;
   }
@@ -204,7 +236,16 @@ function showEntry(box, entry) {
   box.innerHTML = inner;
 }
 
-/** Hand a fetched file to the browser's download, under the sender's name when the message list gave one. */
+/** The name a box's file is saved under: the sender's own, else the generated base plus the extension the server chose (`televault-<id>.<ext>`). */
+function saveName(box, entry) {
+  if (box.dataset.name) return box.dataset.name;
+  const extension = extensionOf(entry.filename);
+  return box.dataset.base
+    ? `${box.dataset.base}${extension ? `.${extension}` : ""}`
+    : entry.filename;
+}
+
+/** Hand a fetched file to the browser's download under `name` (see saveName). */
 function triggerDownload(entry, name) {
   // Saved as application/octet-stream whatever the file is:
   // with a typed blob a browser may pick the extension from the type instead of the name (a .md as text/plain -> .txt).
@@ -249,7 +290,7 @@ async function fetchForBox(box) {
 /** The "Save" buttons: this one file, under its own name. */
 async function saveFromBox(box) {
   const entry = await fetchForBox(box);
-  if (entry) triggerDownload(entry, box.dataset.name);
+  if (entry) triggerDownload(entry, saveName(box, entry));
 }
 
 /** The "Open" button of a PDF or text document: the file in a new tab.
@@ -267,7 +308,7 @@ async function openFromBox(box) {
     link.click();
     link.remove();
   } else {
-    triggerDownload(entry, box.dataset.name);
+    triggerDownload(entry, saveName(box, entry));
   }
 }
 
@@ -290,7 +331,7 @@ function openLightbox(box) {
   save.className = "cv-lightbox__btn";
   save.textContent = t("media.save");
   save.addEventListener("click", () =>
-    triggerDownload(entry, box.dataset.name),
+    triggerDownload(entry, saveName(box, entry)),
   );
   const close = document.createElement("button");
   close.type = "button";
@@ -401,4 +442,4 @@ function initMediaView(root) {
   hydrate(root);
 }
 
-export { renderMediaBlock, initMediaView, formatBytes };
+export { renderMediaBlock, initMediaView, formatBytes, generatedBaseName };

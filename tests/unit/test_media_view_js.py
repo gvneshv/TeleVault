@@ -147,3 +147,53 @@ def test_sizes_keep_one_decimal_so_a_10_gib_limit_reads_10_7_not_11(js_dir):
     out = run(js_dir, [])
     assert out["en"]["more"] == ["10.7 GB", "10 GB", "1 MB", "12.3 MB", "104.9 MB"]
     assert out["uk"]["more"][0] == "10.7 ГБ"
+
+NAME_SCRIPT = """
+import { generatedBaseName, renderMediaBlock } from "./lib/media-view.js";
+const [cases, chat] = JSON.parse(process.argv[2]);
+process.stdout.write(JSON.stringify({
+  names: cases.map((m) => generatedBaseName(m, chat)),
+  box: renderMediaBlock(cases[0], chat),
+}));
+"""
+
+
+def run_names(js_dir, messages, chat):
+    """generatedBaseName reads the browser's time zone, so it is pinned to UTC here."""
+    import os
+
+    (js_dir / "names.mjs").write_text(NAME_SCRIPT, encoding="utf-8")
+    done = subprocess.run(
+        ["node", str(js_dir / "names.mjs"), json.dumps([messages, chat])],
+        capture_output=True, text=True, encoding="utf-8", check=True, timeout=60, env={**os.environ, "TZ": "UTC"},
+    )
+    return json.loads(done.stdout)
+
+
+def test_a_file_without_a_name_is_named_after_chat_type_and_time(js_dir):
+    voice = {**msg("voice"), "date": "2026-12-01T23:44:12+00:00"}
+    out = run_names(js_dir, [voice, {**voice, "media_kind": "audio"}, {**voice, "media_kind": "photo"}, {**voice, "media_kind": "video"}], "Bogdan")
+    assert out["names"] == [
+        "televault-bogdan-audio_message-011226_234412",
+        "televault-bogdan-audio-011226_234412",
+        "televault-bogdan-photo-011226_234412",
+        "televault-bogdan-video-011226_234412",
+    ]
+    assert 'data-base="televault-bogdan-audio_message-011226_234412"' in out["box"]
+
+
+def test_the_chat_part_of_a_generated_name_is_safe_and_never_empty(js_dir):
+    base = {**msg("photo"), "date": "2026-01-02T03:04:05+00:00"}
+    for chat, expected in (
+        ("Богдан Ш.", "televault-богдан_ш-photo-020126_030405"),
+        ('../../a/b:"c"*?', "televault-a_b_c-photo-020126_030405"),
+        ("😀 !!!", "televault-chat-photo-020126_030405"),
+        ("", "televault-chat-photo-020126_030405"),
+        ("x" * 80, "televault-" + "x" * 30 + "-photo-020126_030405"),
+    ):
+        assert run_names(js_dir, [base], chat)["names"] == [expected], chat
+
+
+def test_a_message_without_a_usable_date_falls_back_to_its_id(js_dir):
+    out = run_names(js_dir, [{**msg("photo", mid=77), "date": None}], "Anna")
+    assert out["names"] == ["televault-anna-photo-77"]

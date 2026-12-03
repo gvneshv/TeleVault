@@ -79,6 +79,10 @@ export const uk = {
   "settings.filesQueueTitle": "Сховище і черга",
   "settings.devicesLogoutNote":
     "Завершення сеансу пристрою (або всіх інших пристроїв) виходить із Telegram на цьому пристрої. Воно не виходить із TeleVault: ваш вхід у TeleVault окремий і лишається як є.",
+  "settings.filesDismiss": "Відхилити",
+  "settings.filesDismissed": "Відхилено файлів: {n}.",
+  "settings.filesDismissHelp":
+    '«Відхилити» прибирає ці повідомлення тут і "Спробувати ще раз" більше їх не пропонує. Нічого не видаляється: у чаті, як і раніше, видно, чому файлу немає.',
   "settings.filesRetried": "Файлів повернуто в чергу: {n}.",
   "settings.filesRetryHelp":
     "Файли, які все ще перевищують ліміт, буде відхилено знову.",

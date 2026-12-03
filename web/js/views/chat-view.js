@@ -1026,7 +1026,10 @@ function renderMessage(message) {
   // The file (or why there is none) goes above the text, like a Telegram caption.
   // A message with no text and a file box needs no "(Photo)" placeholder: the box says it.
   // Without a box (an archive that does not report the file state) the plain kind label stays.
-  const mediaBlock = renderMediaBlock(message);
+  const mediaBlock = renderMediaBlock(
+    message,
+    chatName(message.chat ?? state.chat),
+  );
   const shownText = message.text ? localizeCallLabel(message.text, t) : "";
   let bodyHtml;
   if (shownText) {

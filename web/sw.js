@@ -124,9 +124,11 @@
  * changed js/views/settings.js (queue section apart from the file-type Save, devices note, cleanup buttons),
  * js/lib/media-view.js, css/base.css and i18n/{en,uk}.js (new settings.filesQueueTitle / settings.devicesLogoutNote, reworded media.why.*); no file added or removed.
  * v71 (clearer "files set aside" note): changed only i18n/{en,uk}.js (settings.filesSavedQueued); no file added or removed.
+ * v72 (readable names for nameless files, "Dismiss" for files that could not be saved): changed js/lib/media-view.js, js/views/chat-view.js,
+ * js/views/settings.js and i18n/{en,uk}.js (new settings.filesDismiss*); no file added or removed.
  */
 
-const CACHE_NAME = "televault-shell-v71";
+const CACHE_NAME = "televault-shell-v72";
 const SHELL_FILES = [
   "/",
   "/index.html",

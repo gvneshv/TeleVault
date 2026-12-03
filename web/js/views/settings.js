@@ -147,6 +147,9 @@ const settingsViewState = {
     // True while the "Try again" request runs, and its one-line result ({requeued}) afterwards.
     retrying: false,
     retried: null,
+    // Same for "Dismiss" (stop reporting the files that could not be saved): the request is running / how many it dismissed.
+    dismissing: false,
+    dismissedNow: null,
   },
   data: {
     // True while DELETE /api/archive/data runs (it can take a while on a big archive); the button is disabled meanwhile.
@@ -1503,16 +1506,22 @@ function renderFilesUsage() {
     s.retried !== null
       ? `<p class="settings-help retention-notice" role="status">${escapeHtml(fill(t("settings.filesRetried"), { n: s.retried }))}</p>`
       : "";
+  const dismissedNote =
+    s.dismissedNow !== null
+      ? `<p class="settings-help retention-notice" role="status">${escapeHtml(fill(t("settings.filesDismissed"), { n: s.dismissedNow }))}</p>`
+      : "";
   const retry =
-    refused || retried
+    refused || retried || dismissedNote
       ? `<div class="files-action">
-      ${retried}
+      ${retried}${dismissedNote}
       ${
         refused
           ? `<div class="settings-actions">
         <button type="button" id="files-retry" class="modal__btn" ${s.retrying ? "disabled" : ""}>${t(s.retrying ? "settings.filesRetrying" : "settings.filesRetry")}</button>
+        <button type="button" id="files-dismiss" class="modal__btn" ${s.dismissing ? "disabled" : ""}>${t("settings.filesDismiss")}</button>
       </div>
-      <p class="settings-help">${t("settings.filesRetryHelp")}</p>`
+      <p class="settings-help">${t("settings.filesRetryHelp")}</p>
+      <p class="settings-help">${t("settings.filesDismissHelp")}</p>`
           : ""
       }
     </div>`
@@ -1666,7 +1675,7 @@ function patchFilesCard(root) {
  *  Files arrive slowly (one at a time with a pause), so this is plenty. */
 const FILES_REFRESH_MS = 30000;
 
-/** The two buttons inside the usage block ("Try again", "Stop saving"); split out because that block is redrawn on its own (patchFilesCard). */
+/** The buttons inside the usage block ("Try again", "Dismiss", "Stop saving"); split out because that block is redrawn on its own (patchFilesCard). */
 function attachFilesQueueHandlers(root) {
   const s = settingsViewState.files;
   document
@@ -1675,6 +1684,7 @@ function attachFilesQueueHandlers(root) {
       if (s.retrying) return;
       s.retrying = true;
       s.retried = null;
+      s.dismissedNow = null;
       s.stopped = null;
       s.error = null;
       renderRoot(root);
@@ -1692,11 +1702,32 @@ function attachFilesQueueHandlers(root) {
       s.retrying = false;
       await loadFilesUsage(root);
     });
+  document
+    .getElementById("files-dismiss")
+    ?.addEventListener("click", async () => {
+      if (s.dismissing) return;
+      s.dismissing = true;
+      s.dismissedNow = null;
+      s.retried = null;
+      s.stopped = null;
+      s.error = null;
+      renderRoot(root);
+      try {
+        const res = await apiFetch("/api/media/dismiss", { method: "POST" });
+        if (res.ok) s.dismissedNow = (await res.json()).dismissed;
+        else await failFiles(res);
+      } catch {
+        s.error = t("common.error");
+      }
+      s.dismissing = false;
+      await loadFilesUsage(root);
+    });
   document.getElementById("files-stop")?.addEventListener("click", async () => {
     if (s.stopping) return;
     s.stopping = true;
     s.stopped = null;
     s.retried = null;
+    s.dismissedNow = null;
     s.error = null;
     renderRoot(root);
     try {
@@ -1776,6 +1807,7 @@ function initSettingsView() {
       s.policy === null ||
       s.busy ||
       s.retrying ||
+      s.dismissing ||
       s.stopping ||
       s.loading
     )

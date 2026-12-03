@@ -81,6 +81,10 @@ export const en = {
   "settings.filesQueueTitle": "Storage and queue",
   "settings.devicesLogoutNote":
     "Ending the session of a device, or of all other devices, signs that device out of Telegram. It does not sign anyone out of TeleVault: your TeleVault login is separate and stays as it is.",
+  "settings.filesDismiss": "Dismiss",
+  "settings.filesDismissed": "{n} files were dismissed.",
+  "settings.filesDismissHelp":
+    'Dismiss hides these notes here and stops "Try again" from offering them. Nothing is deleted: the chat still says why each file is missing.',
   "settings.filesRetried": "{n} files were put back in the queue.",
   "settings.filesRetryHelp":
     "Files that are still over a limit are refused again.",
