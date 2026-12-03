@@ -126,9 +126,10 @@
  * v71 (clearer "files set aside" note): changed only i18n/{en,uk}.js (settings.filesSavedQueued); no file added or removed.
  * v72 (readable names for nameless files, "Dismiss" for files that could not be saved): changed js/lib/media-view.js, js/views/chat-view.js,
  * js/views/settings.js and i18n/{en,uk}.js (new settings.filesDismiss*); no file added or removed.
+ * v73 ("Show dismissed"): ADDED js/lib/dismissed-dialog.js; changed js/views/settings.js, css/base.css and i18n/{en,uk}.js.
  */
 
-const CACHE_NAME = "televault-shell-v72";
+const CACHE_NAME = "televault-shell-v73";
 const SHELL_FILES = [
   "/",
   "/index.html",
@@ -154,6 +155,7 @@ const SHELL_FILES = [
   "/js/lib/archive-error.js",
   "/js/lib/refresh.js",
   "/js/lib/icons.js",
+  "/js/lib/dismissed-dialog.js",
   "/js/lib/media-view.js",
   "/js/lib/call-labels.js",
   "/js/lib/curve-loader.js",

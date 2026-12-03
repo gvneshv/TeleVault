@@ -44,6 +44,7 @@ import { apiFetch } from "../lib/auth.js";
 import { describeError, describeSessionError } from "../lib/errors.js";
 import { archiveFixLink } from "../lib/archive-error.js";
 import { showAlert, showConfirm, showTypedConfirm } from "../lib/dialog.js";
+import { showDismissedDialog } from "../lib/dismissed-dialog.js";
 import { chatDisplayName, fetchDisplayNames } from "../lib/display-names.js";
 
 const settingsViewState = {
@@ -1510,8 +1511,14 @@ function renderFilesUsage() {
     s.dismissedNow !== null
       ? `<p class="settings-help retention-notice" role="status">${escapeHtml(fill(t("settings.filesDismissed"), { n: s.dismissedNow }))}</p>`
       : "";
+  // "Show dismissed" is there as long as any file is dismissed or skipped for good, even when nothing is refused any more.
+  const dismissedTotal = (u.dismissed || 0) + (u.given_up || 0);
+  const showDismissed = dismissedTotal
+    ? `<div class="files-action"><div class="settings-actions"><button type="button" id="files-show-dismissed" class="modal__btn">${escapeHtml(fill(t("settings.filesShowDismissed"), { n: dismissedTotal }))}</button></div>
+      <p class="settings-help">${t("settings.filesShowDismissedHelp")}</p></div>`
+    : "";
   const retry =
-    refused || retried || dismissedNote
+    refused || retried || dismissedNote || showDismissed
       ? `<div class="files-action">
       ${retried}${dismissedNote}
       ${
@@ -1524,6 +1531,7 @@ function renderFilesUsage() {
       <p class="settings-help">${t("settings.filesDismissHelp")}</p>`
           : ""
       }
+      ${showDismissed}
     </div>`
       : "";
   return `
@@ -1721,6 +1729,12 @@ function attachFilesQueueHandlers(root) {
       }
       s.dismissing = false;
       await loadFilesUsage(root);
+    });
+  document
+    .getElementById("files-show-dismissed")
+    ?.addEventListener("click", () => {
+      // The numbers change when something was skipped for good, so Settings re-reads them when the window closes.
+      showDismissedDialog({ onChange: () => loadFilesUsage(root) });
     });
   document.getElementById("files-stop")?.addEventListener("click", async () => {
     if (s.stopping) return;

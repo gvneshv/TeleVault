@@ -84,7 +84,20 @@ export const en = {
   "settings.filesDismiss": "Dismiss",
   "settings.filesDismissed": "{n} files were dismissed.",
   "settings.filesDismissHelp":
-    'Dismiss hides these notes here and stops "Try again" from offering them. Nothing is deleted: the chat still says why each file is missing.',
+    'Dismiss hides the "could not be saved" note. Nothing is deleted, and "Try again" still queues these files.',
+  "settings.filesShowDismissed": "Show dismissed ({n})",
+  "settings.filesShowDismissedHelp":
+    "See which files were dismissed, and skip single files for good.",
+  "settings.dismissedTitle": "Dismissed files",
+  "settings.dismissedIntro":
+    'These files could not be saved and were dismissed. "Try again" puts every file in this list back in the download queue, so after freeing space or raising a limit you only need to skip the ones you do not want. "Skip for good" means "Try again" will never queue that file. There is no undo button. To get such a file back, delete that chat\'s stored data and backfill it again.',
+  "settings.dismissedSkip": "Skip for good",
+  "settings.dismissedSkipped": "Skipped for good",
+  "settings.dismissedNone": "No dismissed files.",
+  "settings.dismissedShowing": "Showing {shown} of {total} files.",
+  "settings.dismissedConfirm":
+    'Skip this file for good? "Try again" will never download it. To get it back later, delete the chat\'s stored data and backfill the chat again.',
+  "dialog.close": "Close",
   "settings.filesRetried": "{n} files were put back in the queue.",
   "settings.filesRetryHelp":
     "Files that are still over a limit are refused again.",
