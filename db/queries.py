@@ -129,6 +129,28 @@ def media_has_dismissed(conn: Connection) -> bool:
     return present
 
 
+# message_media.given_up_at came with migration h5c9e3a7b026; probed like dismissed_at above.
+_archives_with_media_given_up: set[str] = set()
+
+
+def media_has_given_up(conn: Connection) -> bool:
+    """True when this archive's message_media has the given_up_at column (migration h5c9e3a7b026)."""
+    name = conn.engine.url.database or ""
+    if name in _archives_with_media_given_up:
+        return True
+    present = bool(
+        conn.execute(
+            sql_text(
+                "SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('public.message_media') "
+                "AND attname = 'given_up_at' AND NOT attisdropped)"
+            )
+        ).scalar()
+    )
+    if present:
+        _archives_with_media_given_up.add(name)
+    return present
+
+
 # The file-type policy (media_skipped_kinds), the 'skipped' media status and chats.media_walked_id all arrived in ONE migration (e2b7c4d9a613),
 # so one probe on the policy table answers for all three.
 # Probed like the tables above: quiet, positive answers cached per database.
@@ -1158,7 +1180,8 @@ def requeue_media(conn: Connection, statuses: Sequence[str] = RETRYABLE_MEDIA_ST
     Only the statuses in RETRYABLE_MEDIA_STATUSES are accepted (ValueError otherwise): a stored file must never be queued again, and an
     'unavailable' one would only cost a request that cannot succeed.
     The declared size is kept, so a file that is still over a limit is refused again without any traffic (media_downloader.refusal()).
-    Files the owner dismissed (dismiss_media) are left alone: dismissing means "stop offering these".
+    Dismissed files (dismiss_media) ARE requeued - dismissing only hides the note - and lose their dismissed mark, so one that fails again is reported again.
+    Files skipped for good (give_up_media) are never requeued.
     The live downloader (inside the archiver) picks the rows up; nothing is downloaded by this call.
     """
     wanted = tuple(dict.fromkeys(statuses))
@@ -1170,10 +1193,12 @@ def requeue_media(conn: Connection, statuses: Sequence[str] = RETRYABLE_MEDIA_ST
         return 0
     try:
         off = "kind IN (SELECT kind FROM media_skipped_kinds)" if media_policy_ready(conn) else "FALSE"
+        clear = ", dismissed_at = NULL" if media_has_dismissed(conn) else ""
+        keep = " AND given_up_at IS NULL" if media_has_given_up(conn) else ""
         outcomes = conn.execute(
             sql_text(
-                f"UPDATE message_media SET status = CASE WHEN {off} THEN 'skipped' ELSE 'pending' END "
-                f"WHERE status = ANY(:statuses){' AND dismissed_at IS NULL' if media_has_dismissed(conn) else ''} RETURNING status"
+                f"UPDATE message_media SET status = CASE WHEN {off} THEN 'skipped' ELSE 'pending' END{clear} "
+                f"WHERE status = ANY(:statuses){keep} RETURNING status"
             ),
             {"statuses": list(wanted)},
         ).scalars().all()
@@ -1187,12 +1212,12 @@ def requeue_media(conn: Connection, statuses: Sequence[str] = RETRYABLE_MEDIA_ST
 
 def dismiss_media(conn: Connection) -> int:
     """
-    Mark every refused or failed file as dismissed ("Dismiss" in Settings -> Files); returns how many were newly dismissed.
+    Mark every refused or failed file that is not dismissed yet as dismissed ("Dismiss" in Settings -> Files); returns how many were newly dismissed.
 
     Why a mark and not a deletion: there is nothing to delete (these files were never stored),
     and the row is what lets the chat view say "too large (2.1 GB)" instead of pretending the message never had a file.
-    So the status stays; Settings stops counting these files as a problem and "Try again" (requeue_media) skips them.
-    There is no undo in the app: a dismissed file can only come back by being downloaded again from the chat in Telegram.
+    So the status stays and Settings stops counting these files as a problem.
+    "Try again" (requeue_media) still queues them, and "Show dismissed" lists them so single files can be skipped for good (give_up_media).
     Only RETRYABLE_MEDIA_STATUSES are touched - 'unavailable' is not listed in the card at all, and stored or waiting files are never dismissed.
 
     Raises LookupError on an archive that lacks the column (migration g4b8d2f6a915), so the route can ask for the migration;
@@ -1208,6 +1233,38 @@ def dismiss_media(conn: Connection) -> int:
         count = conn.execute(
             sql_text("UPDATE message_media SET dismissed_at = now() WHERE status = ANY(:statuses) AND dismissed_at IS NULL"),
             {"statuses": list(RETRYABLE_MEDIA_STATUSES)},
+        ).rowcount
+        _commit(conn)
+    except Exception:
+        conn.rollback()
+        raise
+    return count
+
+
+def give_up_media(conn: Connection, message_ids: Sequence[int]) -> int:
+    """
+    Skip dismissed files for good ("Skip for good" in the "Show dismissed" list); returns how many were newly skipped.
+
+    "Try again" never queues such a file; there is no button to undo it.
+    The way back is to delete the chat's data and backfill it again, which records the file anew.
+    Only files that are dismissed and still refused/failed count, so a stale list (the file was requeued or stored in the meantime) cannot give up a good file.
+    `message_ids` are messages.id values, as the list returned them.
+
+    Raises LookupError on an archive that lacks the columns (migrations g4b8d2f6a915 and h5c9e3a7b026).
+    """
+    if not message_ids or not _message_media_ready(conn):
+        conn.rollback()
+        return 0
+    if not (media_has_dismissed(conn) and media_has_given_up(conn)):
+        conn.rollback()
+        raise LookupError("message_media.given_up_at is missing")
+    try:
+        count = conn.execute(
+            sql_text(
+                "UPDATE message_media SET given_up_at = now() WHERE message_id = ANY(:ids) AND status = ANY(:statuses) "
+                "AND dismissed_at IS NOT NULL AND given_up_at IS NULL"
+            ),
+            {"ids": list(message_ids), "statuses": list(RETRYABLE_MEDIA_STATUSES)},
         ).rowcount
         _commit(conn)
     except Exception:

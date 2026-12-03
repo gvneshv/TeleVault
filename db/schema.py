@@ -259,6 +259,9 @@ message_media = Table(
     # When the owner dismissed this file's failure (Settings -> Files, "Dismiss"); NULL otherwise.
     # The status stays as it was (the chat view still explains why there is no file); only the counts and "Try again" ignore the row.
     Column("dismissed_at", TIMESTAMP(timezone=True)),
+    # When the owner skipped this (dismissed) file for good: "Try again" never queues it.
+    # NULL otherwise.
+    Column("given_up_at", TIMESTAMP(timezone=True)),
     Column("created_at", TIMESTAMP(timezone=True), server_default=func.now()),
     CheckConstraint("kind IN ('photo', 'video', 'voice', 'audio', 'document')", name="ck_message_media_kind"),
     CheckConstraint("file_name IS NULL OR char_length(file_name) BETWEEN 1 AND 255", name="ck_message_media_file_name"),

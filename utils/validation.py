@@ -104,6 +104,10 @@ SENDER_HISTORY_MAX_ENTRIES = 100
 # Telegram allows far longer names; this is what is kept and offered back as the download name (the table also has a loose 255 CHECK as a last guard).
 MEDIA_FILE_NAME_MAX_LENGTH = 200
 
+# "Show dismissed" in Settings -> Files: how many files the list returns at most, and how many one "Skip for good" request may name.
+DISMISSED_LIST_LIMIT = 500
+GIVE_UP_MAX_IDS = 500
+
 # --- Chat view (api/routes/chats.py) ----------------------------------------------------------------------------------
 
 # How many messages one window of a conversation may hold (GET /api/chats/{chat_id}/window).

@@ -29,6 +29,7 @@ from db.queries import (
     _message_media_ready,
     media_has_dismissed,
     media_has_file_name,
+    media_has_given_up,
     chats_have_read_outbox,
     chats_have_read_state,
     chats_have_unread_dismissal,
@@ -1149,8 +1150,9 @@ def get_backfill_history(
 def get_media_usage(conn: Connection) -> dict[str, Any]:
     """
     What the account's downloaded files take and how the rest stand, for Settings -> Files:
-    {"stored_files", "stored_bytes", "counts": {status: n for every status}, "dismissed": n}.
-    Files the owner dismissed (queries.dismiss_media) are not in `counts` - they no longer count as problems - but in `dismissed`.
+    {"stored_files", "stored_bytes", "counts": {status: n for every status}, "dismissed": n, "given_up": n}.
+    Files the owner dismissed (queries.dismiss_media) are not in `counts` - they no longer count as problems - but in `dismissed` (still retryable);
+    those skipped for good (queries.give_up_media) are in `given_up` only.
     Zeros on an archive without media records.
     One grouped scan of message_media (an index-free table far smaller than messages).
     """
@@ -1158,9 +1160,13 @@ def get_media_usage(conn: Connection) -> dict[str, Any]:
     counts = {status: 0 for status in statuses}
     stored_bytes = 0
     dismissed = 0
+    given_up = 0
     if _message_media_ready(conn):
         # Dismissed rows are left out of the per-status numbers and counted on their own (an archive without the column has none).
         live, hidden_sql = ("dismissed_at IS NULL", "dismissed_at IS NOT NULL") if media_has_dismissed(conn) else ("TRUE", "FALSE")
+        if media_has_given_up(conn):
+            hidden_sql += " AND given_up_at IS NULL"
+            given_up = int(conn.execute(sql_text("SELECT COUNT(*) FROM message_media WHERE given_up_at IS NOT NULL")).scalar() or 0)
         for status, n, size, hidden in conn.execute(
             sql_text(
                 f"SELECT status, COUNT(*) FILTER (WHERE {live}), COALESCE(SUM(size_bytes) FILTER (WHERE {live}), 0), COUNT(*) FILTER (WHERE {hidden_sql}) "
@@ -1172,7 +1178,36 @@ def get_media_usage(conn: Connection) -> dict[str, Any]:
             if status == "stored":
                 stored_bytes = int(size)
     conn.rollback()
-    return {"stored_files": counts["stored"], "stored_bytes": stored_bytes, "counts": counts, "dismissed": dismissed}
+    return {"stored_files": counts["stored"], "stored_bytes": stored_bytes, "counts": counts, "dismissed": dismissed, "given_up": given_up}
+
+
+def list_dismissed_media(conn: Connection, limit: int) -> dict[str, Any]:
+    """
+    The dismissed files for the "Show dismissed" list: {"items": [...], "total": n}, newest message first, files skipped for good last.
+    Each item: message_id (messages.id), chat_id, chat_name (None when the chat row is gone), kind, status, size_bytes, media_name, date, given_up.
+    At most `limit` items; `total` is how many there are, so the page can say "showing 500 of 1200".
+    Empty on an archive without the columns (nothing can have been dismissed there).
+    """
+    empty: dict[str, Any] = {"items": [], "total": 0}
+    if not (_message_media_ready(conn) and media_has_dismissed(conn)):
+        conn.rollback()
+        return empty
+    given_up_sql = "(mm.given_up_at IS NOT NULL)" if media_has_given_up(conn) else "FALSE"
+    name_sql = "mm.file_name" if media_has_file_name(conn) else "CAST(NULL AS TEXT)"
+    rows = conn.execute(
+        sql_text(
+            f"SELECT m.id AS message_id, m.chat_id, c.name AS chat_name, mm.kind, mm.status, mm.size_bytes, {name_sql} AS media_name, "
+            f"m.date, {given_up_sql} AS given_up, COUNT(*) OVER () AS total "
+            "FROM message_media mm JOIN messages m ON m.id = mm.message_id LEFT JOIN chats c ON c.chat_id = m.chat_id "
+            "WHERE mm.dismissed_at IS NOT NULL "
+            "ORDER BY given_up, m.date DESC, m.id DESC LIMIT :limit"
+        ),
+        {"limit": limit},
+    ).mappings().all()
+    conn.rollback()
+    if not rows:
+        return empty
+    return {"items": [{k: v for k, v in dict(r).items() if k != "total"} for r in rows], "total": int(rows[0]["total"])}
 
 
 def get_media_file_record(conn: Connection, message_id: int) -> dict[str, Any] | None:

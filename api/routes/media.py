@@ -2,6 +2,8 @@
 Downloaded media, for the CALLING account only.
 
     POST /api/media/retry  - put files that were refused or failed back in the download queue
+    GET  /api/media/dismissed - the dismissed files ("Show dismissed")
+    POST /api/media/give-up - skip dismissed files for good
     POST /api/media/dismiss - stop counting refused/failed files as a problem (Settings -> Files, "Dismiss")
     POST /api/media/stop   - take the files that are waiting out of the queue (Settings -> Files, "Stop saving")
     GET  /api/media/policy - which file types are stored (Settings -> Files)
@@ -43,6 +45,7 @@ An archive without the message_media table (not migrated yet) simply has nothing
 """
 
 from contextlib import contextmanager
+from datetime import datetime
 from typing import Iterator, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -56,6 +59,7 @@ from db import read_queries
 from api.dependencies import DecodedAccessToken, get_archive_connection, get_archive_write_connection, get_current_user
 from config import settings
 from db.queries import RETRYABLE_MEDIA_STATUSES
+from utils.validation import DISMISSED_LIST_LIMIT, GIVE_UP_MAX_IDS
 from utils.media_files import clean_file_name, content_disposition, resolve_media_file, sniff_media_type
 
 router = APIRouter(prefix="/media", tags=["media"])
@@ -87,7 +91,7 @@ class MediaDismissOut(BaseModel):
 def dismiss_media(conn: Connection = Depends(get_archive_write_connection)):
     """
     Dismiss the files that could not be saved (db.queries.dismiss_media()): nothing is deleted - the chat view still says why such a file is missing -
-    but Settings stops reporting them and "Try again" skips them.
+    but Settings stops reporting them ("Try again" still queues them).
     409 "archive_outdated" on an archive that has not been migrated (scripts/migrate_archives.py).
     """
     try:
@@ -97,6 +101,53 @@ def dismiss_media(conn: Connection = Depends(get_archive_write_connection)):
             status_code=409,
             detail={
                 "message": "Your archive database needs updating before files can be dismissed. Run `python scripts/migrate_archives.py` - see RUNBOOK.md.",
+                "reason": "archive_outdated",
+            },
+        ) from exc
+
+
+class DismissedItem(BaseModel):
+    message_id: int
+    chat_id: int
+    chat_name: str | None = None
+    kind: str
+    status: str
+    size_bytes: int | None = None
+    media_name: str | None = None
+    date: datetime
+    given_up: bool
+
+
+class DismissedOut(BaseModel):
+    items: list[DismissedItem]
+    total: int
+
+
+@router.get("/dismissed", response_model=DismissedOut)
+def list_dismissed(conn: Connection = Depends(get_archive_connection)):
+    """The dismissed files ("Show dismissed" in Settings -> Files): at most DISMISSED_LIST_LIMIT, `total` says how many there are."""
+    return read_queries.list_dismissed_media(conn, DISMISSED_LIST_LIMIT)
+
+
+class GiveUpIn(BaseModel):
+    # messages.id values from the list above; bounded so one request can never be huge.
+    message_ids: list[int] = Field(max_length=GIVE_UP_MAX_IDS)
+
+
+@router.post("/give-up", response_model=MediaDismissOut)
+def give_up(body: GiveUpIn, conn: Connection = Depends(get_archive_write_connection)):
+    """
+    Skip dismissed files for good (db.queries.give_up_media()): "Try again" never queues them.
+    The response's `dismissed` is how many were newly skipped.
+    409 "archive_outdated" on an archive that has not been migrated.
+    """
+    try:
+        return {"dismissed": db.queries.give_up_media(conn, body.message_ids)}
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "Your archive database needs updating before files can be skipped for good. Run `python scripts/migrate_archives.py` - see RUNBOOK.md.",
                 "reason": "archive_outdated",
             },
         ) from exc
@@ -180,7 +231,10 @@ class MediaUsageOut(BaseModel):
     # Every status, zero when none: pending, stored, too_large, disk_full, unavailable, failed, skipped.
     counts: dict[str, int]
     # Refused/failed files the owner dismissed: not in `counts`, so the page does not report them as a problem.
+    # "Try again" still queues them.
     dismissed: int = 0
+    # Dismissed files the owner skipped for good: "Try again" never queues them.
+    given_up: int = 0
 
 
 @router.get("/usage", response_model=MediaUsageOut)
