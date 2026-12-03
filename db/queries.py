@@ -106,6 +106,29 @@ def media_has_file_name(conn: Connection) -> bool:
     return present
 
 
+# message_media.dismissed_at came with migration g4b8d2f6a915; probed like file_name above.
+_archives_with_media_dismissed: set[str] = set()
+
+
+def media_has_dismissed(conn: Connection) -> bool:
+    """True when this archive's message_media has the dismissed_at column (migration g4b8d2f6a915).
+    Quiet when it has not; once seen, never probed again for that database."""
+    name = conn.engine.url.database or ""
+    if name in _archives_with_media_dismissed:
+        return True
+    present = bool(
+        conn.execute(
+            sql_text(
+                "SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('public.message_media') "
+                "AND attname = 'dismissed_at' AND NOT attisdropped)"
+            )
+        ).scalar()
+    )
+    if present:
+        _archives_with_media_dismissed.add(name)
+    return present
+
+
 # The file-type policy (media_skipped_kinds), the 'skipped' media status and chats.media_walked_id all arrived in ONE migration (e2b7c4d9a613),
 # so one probe on the policy table answers for all three.
 # Probed like the tables above: quiet, positive answers cached per database.
@@ -1135,6 +1158,7 @@ def requeue_media(conn: Connection, statuses: Sequence[str] = RETRYABLE_MEDIA_ST
     Only the statuses in RETRYABLE_MEDIA_STATUSES are accepted (ValueError otherwise): a stored file must never be queued again, and an
     'unavailable' one would only cost a request that cannot succeed.
     The declared size is kept, so a file that is still over a limit is refused again without any traffic (media_downloader.refusal()).
+    Files the owner dismissed (dismiss_media) are left alone: dismissing means "stop offering these".
     The live downloader (inside the archiver) picks the rows up; nothing is downloaded by this call.
     """
     wanted = tuple(dict.fromkeys(statuses))
@@ -1149,11 +1173,42 @@ def requeue_media(conn: Connection, statuses: Sequence[str] = RETRYABLE_MEDIA_ST
         outcomes = conn.execute(
             sql_text(
                 f"UPDATE message_media SET status = CASE WHEN {off} THEN 'skipped' ELSE 'pending' END "
-                "WHERE status = ANY(:statuses) RETURNING status"
+                f"WHERE status = ANY(:statuses){' AND dismissed_at IS NULL' if media_has_dismissed(conn) else ''} RETURNING status"
             ),
             {"statuses": list(wanted)},
         ).scalars().all()
         count = outcomes.count("pending")
+        _commit(conn)
+    except Exception:
+        conn.rollback()
+        raise
+    return count
+
+
+def dismiss_media(conn: Connection) -> int:
+    """
+    Mark every refused or failed file as dismissed ("Dismiss" in Settings -> Files); returns how many were newly dismissed.
+
+    Why a mark and not a deletion: there is nothing to delete (these files were never stored),
+    and the row is what lets the chat view say "too large (2.1 GB)" instead of pretending the message never had a file.
+    So the status stays; Settings stops counting these files as a problem and "Try again" (requeue_media) skips them.
+    There is no undo in the app: a dismissed file can only come back by being downloaded again from the chat in Telegram.
+    Only RETRYABLE_MEDIA_STATUSES are touched - 'unavailable' is not listed in the card at all, and stored or waiting files are never dismissed.
+
+    Raises LookupError on an archive that lacks the column (migration g4b8d2f6a915), so the route can ask for the migration;
+    returns 0 on an archive without the message_media table.
+    """
+    if not _message_media_ready(conn):
+        conn.rollback()
+        return 0
+    if not media_has_dismissed(conn):
+        conn.rollback()
+        raise LookupError("message_media.dismissed_at is missing")
+    try:
+        count = conn.execute(
+            sql_text("UPDATE message_media SET dismissed_at = now() WHERE status = ANY(:statuses) AND dismissed_at IS NULL"),
+            {"statuses": list(RETRYABLE_MEDIA_STATUSES)},
+        ).rowcount
         _commit(conn)
     except Exception:
         conn.rollback()

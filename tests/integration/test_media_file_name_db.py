@@ -25,7 +25,7 @@ def test_the_migration_follows_the_previous_head_and_the_chain_has_one_head():
     cfg = Config(str(REPO_ROOT / "alembic.ini"))
     cfg.set_main_option("script_location", str(REPO_ROOT / "alembic"))
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_heads() == [REVISION]
+    assert len(script.get_heads()) == 1  # later migrations extend the chain; each pins its own place in its own test file
     assert script.get_revision(REVISION).down_revision == PREVIOUS_REVISION
 
 

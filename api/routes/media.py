@@ -2,6 +2,7 @@
 Downloaded media, for the CALLING account only.
 
     POST /api/media/retry  - put files that were refused or failed back in the download queue
+    POST /api/media/dismiss - stop counting refused/failed files as a problem (Settings -> Files, "Dismiss")
     POST /api/media/stop   - take the files that are waiting out of the queue (Settings -> Files, "Stop saving")
     GET  /api/media/policy - which file types are stored (Settings -> Files)
     PUT  /api/media/policy - change that
@@ -76,6 +77,29 @@ def retry_media(body: MediaRetryIn, conn: Connection = Depends(get_archive_write
     """Requeue the account's refused/failed files (see the module docstring).
     Returns how many were put back."""
     return {"requeued": db.queries.requeue_media(conn, body.statuses)}
+
+
+class MediaDismissOut(BaseModel):
+    dismissed: int
+
+
+@router.post("/dismiss", response_model=MediaDismissOut)
+def dismiss_media(conn: Connection = Depends(get_archive_write_connection)):
+    """
+    Dismiss the files that could not be saved (db.queries.dismiss_media()): nothing is deleted - the chat view still says why such a file is missing -
+    but Settings stops reporting them and "Try again" skips them.
+    409 "archive_outdated" on an archive that has not been migrated (scripts/migrate_archives.py).
+    """
+    try:
+        return {"dismissed": db.queries.dismiss_media(conn)}
+    except LookupError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "Your archive database needs updating before files can be dismissed. Run `python scripts/migrate_archives.py` - see RUNBOOK.md.",
+                "reason": "archive_outdated",
+            },
+        ) from exc
 
 
 class MediaStopOut(BaseModel):
@@ -155,6 +179,8 @@ class MediaUsageOut(BaseModel):
     max_file_bytes: int
     # Every status, zero when none: pending, stored, too_large, disk_full, unavailable, failed, skipped.
     counts: dict[str, int]
+    # Refused/failed files the owner dismissed: not in `counts`, so the page does not report them as a problem.
+    dismissed: int = 0
 
 
 @router.get("/usage", response_model=MediaUsageOut)

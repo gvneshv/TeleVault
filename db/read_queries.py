@@ -27,6 +27,7 @@ from sqlalchemy.exc import ProgrammingError
 from db.connection import is_undefined_table_error
 from db.queries import (
     _message_media_ready,
+    media_has_dismissed,
     media_has_file_name,
     chats_have_read_outbox,
     chats_have_read_state,
@@ -1148,22 +1149,30 @@ def get_backfill_history(
 def get_media_usage(conn: Connection) -> dict[str, Any]:
     """
     What the account's downloaded files take and how the rest stand, for Settings -> Files:
-    {"stored_files", "stored_bytes", "counts": {status: n for every status}}.
+    {"stored_files", "stored_bytes", "counts": {status: n for every status}, "dismissed": n}.
+    Files the owner dismissed (queries.dismiss_media) are not in `counts` - they no longer count as problems - but in `dismissed`.
     Zeros on an archive without media records.
     One grouped scan of message_media (an index-free table far smaller than messages).
     """
     statuses = ("pending", "stored", "too_large", "disk_full", "unavailable", "failed", "skipped")
     counts = {status: 0 for status in statuses}
     stored_bytes = 0
+    dismissed = 0
     if _message_media_ready(conn):
-        for status, n, size in conn.execute(
-            sql_text("SELECT status, COUNT(*), COALESCE(SUM(size_bytes), 0) FROM message_media GROUP BY status")
+        # Dismissed rows are left out of the per-status numbers and counted on their own (an archive without the column has none).
+        live, hidden_sql = ("dismissed_at IS NULL", "dismissed_at IS NOT NULL") if media_has_dismissed(conn) else ("TRUE", "FALSE")
+        for status, n, size, hidden in conn.execute(
+            sql_text(
+                f"SELECT status, COUNT(*) FILTER (WHERE {live}), COALESCE(SUM(size_bytes) FILTER (WHERE {live}), 0), COUNT(*) FILTER (WHERE {hidden_sql}) "
+                "FROM message_media GROUP BY status"
+            )
         ):
             counts[status] = int(n)
+            dismissed += int(hidden)
             if status == "stored":
                 stored_bytes = int(size)
     conn.rollback()
-    return {"stored_files": counts["stored"], "stored_bytes": stored_bytes, "counts": counts}
+    return {"stored_files": counts["stored"], "stored_bytes": stored_bytes, "counts": counts, "dismissed": dismissed}
 
 
 def get_media_file_record(conn: Connection, message_id: int) -> dict[str, Any] | None:
