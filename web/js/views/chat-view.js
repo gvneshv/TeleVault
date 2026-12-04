@@ -388,7 +388,7 @@ function renderResultRow(message) {
         escapeHtml(localizeCallLabel(message.text, t)),
         state.q.trim(),
       )
-    : `<span class="cv-row__empty">${escapeHtml(t("messages.noText"))}</span>`;
+    : `<span class="cv-row__empty">${escapeHtml(t(message.text_withheld ? "cv.textWithheld" : "messages.noText"))}</span>`;
   const sender = senderName(message.sender);
   const chip =
     state.mode === "messages" && message.is_deleted
@@ -850,17 +850,54 @@ function renderConversationHeader() {
  *
  * @param {object} message - a MessageOut row.
  * @param {Array<object>} edits - MessageDetail.edits.
- * @returns {Array<{ text: string | null, at: string | null, kind: "original" | "edit" }>}
+ * @returns {Array<{ text: string | null, withheld: boolean, file: object | null, at: string | null, kind: "original" | "edit" }>}
+ *   `file` is the file that version carried (an EditFileOut: kind, status, size_bytes, name, history_id) or null for none / unknown;
+ *   `withheld` says its words were not saved because the Text switch was off.
  */
 function buildVersions(message, edits) {
   if (edits.length === 0) return [];
   const versions = [
-    { text: edits[0].old_text, at: message.date, kind: "original" },
+    {
+      text: edits[0].old_text,
+      withheld: !!edits[0].old_text_withheld,
+      file: edits[0].old_file ?? null,
+      at: message.date,
+      kind: "original",
+    },
   ];
   for (const edit of edits.slice(0, -1)) {
-    versions.push({ text: edit.new_text, at: edit.edited_at, kind: "edit" });
+    versions.push({
+      text: edit.new_text,
+      withheld: !!edit.new_text_withheld,
+      file: edit.new_file ?? null,
+      at: edit.edited_at,
+      kind: "edit",
+    });
   }
   return versions.reverse();
+}
+
+/**
+ * The file line of one version: a box for a saved file (an earlier file is fetched from its kept copy), otherwise the kind and why there is no file
+ * ("Audio - not saved (switched off or stopped in Settings)"), the same wording as the bubble.
+ * A file that was never downloaded and has been replaced says so instead of "waiting".
+ * @returns {string} HTML, "" when the version has no file.
+ */
+function renderVersionFile(message, version) {
+  const file = version.file;
+  if (!file) return "";
+  const pseudo = {
+    id: file.history_id != null ? `h${file.history_id}` : message.id,
+    date: version.at,
+    media_kind: file.kind,
+    media_status:
+      file.status === "pending" && file.history_id != null
+        ? "replaced"
+        : file.status,
+    media_size: file.size_bytes,
+    media_name: file.name,
+  };
+  return renderMediaBlock(pseudo, chatName(message.chat ?? state.chat));
 }
 
 /** The expandable panel under a message: edit history and/or the deletion note, whichever the person opened. */
@@ -883,16 +920,24 @@ function renderDetail(message) {
     const items = versions
       .map((v) => {
         const label = v.kind === "original" ? t("cv.versionOriginal") : "";
-        // A version with no text names the message's file kind ("Photo"), like the bubble does, not the plain "(no text)":
-        // a caption removed by an edit leaves the file.
-        // The kind is the message's CURRENT one - a file replaced by an edit is not tracked (see on_edit.py).
+        const fileHtml = renderVersionFile(message, v);
+        // The words, or why there are none: not saved (Text switch off), or only a file (its line says it all).
+        // Only a version with neither words nor a file names the message's file kind ("Photo") or "(no text)", as before file tracking.
+        let body;
+        if (v.text) body = escapeHtml(localizeCallLabel(v.text, t));
+        else if (v.withheld)
+          body = `<span class="cv-row__empty">${escapeHtml(t("cv.textWithheld"))}</span>`;
+        else if (fileHtml) body = "";
+        else
+          body = `<span class="cv-row__empty">${escapeHtml(t(mediaLabelKey(message.media_kind)))}</span>`;
         return `
           <li class="cv-version cv-version--${v.kind}">
             <div class="cv-version__meta">
               <time>${escapeHtml(formatDateTime(v.at))}</time>
               ${label ? `<span class="info-badge">${escapeHtml(label)}</span>` : ""}
             </div>
-            <div class="cv-version__text">${v.text ? escapeHtml(localizeCallLabel(v.text, t)) : `<span class="cv-row__empty">${escapeHtml(t(mediaLabelKey(message.media_kind)))}</span>`}</div>
+            ${fileHtml}
+            ${body ? `<div class="cv-version__text">${body}</div>` : ""}
           </li>`;
       })
       .join("");
@@ -1036,6 +1081,9 @@ function renderMessage(message) {
     bodyHtml = state.cq.trim()
       ? highlightMatches(escapeHtml(shownText), state.cq.trim())
       : escapeHtml(shownText);
+  } else if (message.text_withheld) {
+    // The message had words that were not saved (the Text switch was off): say so, with or without a file box.
+    bodyHtml = `<span class="cv-row__empty">${escapeHtml(t("cv.textWithheld"))}</span>`;
   } else {
     bodyHtml = mediaBlock
       ? ""

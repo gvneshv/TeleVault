@@ -60,7 +60,7 @@ def run(js_dir, messages):
     return json.loads(done.stdout)
 
 
-def msg(kind="photo", status="stored", size=2_500_000, mid=12, name=None):
+def msg(kind="photo", status="stored", size=2_500_000, mid: int | str = 12, name=None):
     return {"id": mid, "media_kind": kind, "media_status": status, "media_size": size, "media_name": name}
 
 
@@ -107,13 +107,32 @@ def test_a_hostile_file_name_cannot_inject_markup(js_dir):
     assert 'data-name="&quot;&gt;&lt;img' in box
 
 
-@pytest.mark.parametrize("status", ["pending", "skipped", "too_large", "disk_full", "unavailable", "failed"])
+@pytest.mark.parametrize("status", ["pending", "replaced", "skipped", "too_large", "disk_full", "unavailable", "failed"])
 def test_a_file_that_is_not_stored_says_why_in_both_languages(js_dir, status):
     out = run(js_dir, [msg("video", status, 90_000_000)])
     for lang in ("en", "uk"):
         box = out[lang]["boxes"][0]
         assert "MISSING" not in box
         assert "cv-media--note" in box and "cv-media__open" not in box  # nothing to click: there is no file
+
+
+def test_an_earlier_versions_file_is_addressed_by_its_history_key(js_dir):
+    """Edit history shows files of earlier versions; their ids live in another table, so the box carries "h<id>" (the app then fetches /api/media/history/<id>/file)."""
+    out = run(js_dir, [msg("photo", mid="h42"), msg("document", mid="h7", name="a.pdf"), msg("photo", mid=42)])["en"]["boxes"]
+    assert 'data-media-id="h42"' in out[0] and 'data-media-id="h7"' in out[1] and 'data-media-id="42"' in out[2]
+
+
+@pytest.mark.parametrize("hostile", ['h1"><script>', "h", "hx1", "42abc", "-3", "../1"])
+def test_a_key_that_is_not_a_plain_id_cannot_reach_the_markup_or_another_route(js_dir, hostile):
+    box = run(js_dir, [msg("photo", mid=hostile)])["en"]["boxes"][0]
+    assert "<script" not in box and "../" not in box
+    assert 'data-media-id="0"' in box
+
+
+def test_a_replaced_file_reads_as_such_in_both_languages(js_dir):
+    out = run(js_dir, [msg("photo", "replaced")])
+    assert "replaced before it was saved" in out["en"]["boxes"][0]
+    assert "замінено, не встигнувши зберегти" in out["uk"]["boxes"][0]
 
 
 def test_an_unavailable_file_does_not_show_a_size_and_a_refused_one_does(js_dir):

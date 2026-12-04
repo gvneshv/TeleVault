@@ -128,9 +128,11 @@
  * js/views/settings.js and i18n/{en,uk}.js (new settings.filesDismiss*); no file added or removed.
  * v73 ("Show dismissed"): ADDED js/lib/dismissed-dialog.js; changed js/views/settings.js, css/base.css and i18n/{en,uk}.js.
  * v74 (dismissed files: sender, date and a "Go to" link): changed js/lib/dismissed-dialog.js, css/base.css and i18n/{en,uk}.js (new settings.dismissedGoTo).
+ * v75 (Text switch, file-aware edit history): changed js/views/settings.js (a "Message text" tick), js/views/chat-view.js (files and "text not saved" in the edit history),
+ * js/lib/media-view.js (keys for files of earlier versions, "replaced" status, stricter id key) and i18n/{en,uk}.js; no file added or removed.
  */
 
-const CACHE_NAME = "televault-shell-v74";
+const CACHE_NAME = "televault-shell-v75";
 const SHELL_FILES = [
   "/",
   "/index.html",

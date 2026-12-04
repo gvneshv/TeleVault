@@ -34,6 +34,8 @@ const KINDS = ["photo", "video", "voice", "audio", "document"];
 /** Statuses that explain why there is no file (a stored file has its own box). */
 const WAITING_STATUSES = [
   "pending",
+  // Only for an earlier version of an edited message whose file was replaced before it was ever downloaded (the chat view maps its "pending" to this).
+  "replaced",
   "skipped",
   "too_large",
   "disk_full",
@@ -77,7 +79,7 @@ function generatedBaseName(message, chatLabel) {
   // new Date(null) is the epoch, not an invalid date, hence the explicit check.
   const date = new Date(message.date || NaN);
   const when = Number.isNaN(date.getTime())
-    ? String(message.id)
+    ? mediaKey(message.id)
     : `${pad2(date.getDate())}${pad2(date.getMonth() + 1)}${pad2(date.getFullYear() % 100)}_${pad2(date.getHours())}${pad2(date.getMinutes())}${pad2(date.getSeconds())}`;
   return `televault-${chat}-${NAME_PARTS[message.media_kind] ?? "file"}-${when}`;
 }
@@ -124,7 +126,7 @@ function renderDocumentBlock(message, size, chatLabel) {
     : "";
   // On every document, not only the save-only ones: the hint says which kinds open and why the rest do not.
   const why = `<button type="button" class="cv-media__why" aria-expanded="false" title="${escapeHtml(t("media.why.label"))}" aria-label="${escapeHtml(t("media.why.label"))}">?</button>`;
-  return `<div class="cv-media cv-media--document" data-media-id="${Number(message.id)}" data-kind="document" data-state="idle" data-name="${escapeHtml(name)}" data-base="${escapeHtml(generatedBaseName(message, chatLabel))}">
+  return `<div class="cv-media cv-media--document" data-media-id="${mediaKey(message.id)}" data-kind="document" data-state="idle" data-name="${escapeHtml(name)}" data-base="${escapeHtml(generatedBaseName(message, chatLabel))}">
       <div class="cv-media__file"><span class="cv-media__filename">${escapeHtml(name || t("messages.media.document"))}</span>${sizeText}</div>
       <div class="cv-media__buttons">${openButton}<button type="button" class="cv-media__save">${escapeHtml(t("media.save"))}</button>${why}</div>
       <p class="cv-media__hint" hidden>${escapeHtml(t("media.why.text"))}</p>
@@ -148,7 +150,7 @@ function renderMediaBlock(message, chatLabel = "") {
     const sizeText = size
       ? ` <span class="cv-media__size">${escapeHtml(size)}</span>`
       : "";
-    return `<div class="cv-media cv-media--${kind}" data-media-id="${Number(message.id)}" data-kind="${kind}" data-state="idle" data-base="${escapeHtml(generatedBaseName(message, chatLabel))}">
+    return `<div class="cv-media cv-media--${kind}" data-media-id="${mediaKey(message.id)}" data-kind="${kind}" data-state="idle" data-base="${escapeHtml(generatedBaseName(message, chatLabel))}">
       <button type="button" class="cv-media__open">${label}${sizeText}</button>
     </div>`;
   }
@@ -157,6 +159,20 @@ function renderMediaBlock(message, chatLabel = "") {
   const sizeText =
     size && status !== "unavailable" ? ` (${escapeHtml(size)})` : "";
   return `<div class="cv-media cv-media--note" data-state="note"><span class="cv-media__kind">${kindLabel}</span> - ${why}${sizeText}</div>`;
+}
+
+/** The cache key and `data-media-id` of a file: the message id (a number) for the current file, or "h<id>" for a file kept for an earlier version of an edited message.
+ *  Anything else is reduced to digits, so a value can never carry markup or reach a URL as something else. */
+function mediaKey(id) {
+  const text = String(id);
+  return /^h?\d+$/.test(text) ? text : "0";
+}
+
+/** Where a file is fetched from, by its mediaKey. */
+function fileUrl(key) {
+  return key.startsWith("h")
+    ? `/api/media/history/${key.slice(1)}/file`
+    : `/api/media/file/${key}`;
 }
 
 function remember(id, entry) {
@@ -189,7 +205,7 @@ function fetchFile(id) {
   if (inFlight.has(id)) return inFlight.get(id);
   const job = (async () => {
     try {
-      const res = await apiFetch(`/api/media/file/${id}`);
+      const res = await apiFetch(fileUrl(id));
       if (!res.ok) return null;
       const blob = await res.blob();
       const entry = {
@@ -280,7 +296,7 @@ async function fetchForBox(box) {
   box.dataset.busy = "1";
   buttons.forEach((b) => (b.disabled = true));
   box.querySelector(".cv-media__status--error")?.remove();
-  const entry = await fetchFile(Number(box.dataset.mediaId));
+  const entry = await fetchFile(box.dataset.mediaId);
   delete box.dataset.busy;
   buttons.forEach((b) => (b.disabled = false));
   if (!entry && box.isConnected) showBoxError(box);
@@ -314,7 +330,7 @@ async function openFromBox(box) {
 
 /** The large view of a photo: Save, Close, Esc or a click outside the picture closes it. */
 function openLightbox(box) {
-  const entry = cache.get(Number(box.dataset.mediaId));
+  const entry = cache.get(box.dataset.mediaId);
   if (!entry) return;
   const overlay = document.createElement("div");
   overlay.className = "cv-lightbox";
@@ -357,7 +373,7 @@ function openLightbox(box) {
 
 async function load(box) {
   if (box.dataset.state === "loading" || box.dataset.state === "ready") return;
-  const id = Number(box.dataset.mediaId);
+  const id = box.dataset.mediaId;
   const previous = box.innerHTML;
   box.dataset.state = "loading";
   box.innerHTML = `<span class="cv-media__status">${escapeHtml(t("media.loading"))}</span>`;
@@ -383,7 +399,7 @@ function hydrate(scope) {
   scope.querySelectorAll?.('.cv-media[data-state="idle"]').forEach((box) => {
     // A document box is complete as drawn (name, size, buttons); nothing is shown in its place.
     if (box.dataset.kind === "document") return;
-    const cached = cache.get(Number(box.dataset.mediaId));
+    const cached = cache.get(box.dataset.mediaId);
     if (cached) showEntry(box, cached);
     else if (box.dataset.kind === "photo" && photoObserver)
       photoObserver.observe(box);

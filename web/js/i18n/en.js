@@ -67,6 +67,7 @@ export const en = {
   "media.status.disk_full": "not saved: the storage limit was reached",
   "media.status.unavailable": "no longer available on Telegram",
   "media.status.failed": "saving failed",
+  "media.status.replaced": "replaced before it was saved",
   "media.unit.B": "B",
   "media.unit.KB": "KB",
   "media.unit.MB": "MB",
@@ -377,6 +378,11 @@ export const en = {
   "settings.filesKind.voice": "Voice messages",
   "settings.filesKind.audio": "Audio and music",
   "settings.filesKind.document": "Other files (documents)",
+  "settings.filesKind.text": "Message text",
+  "settings.filesTextOff":
+    "Text is off: new messages are recorded without their words. Who wrote, when and in which chat is still saved, and so are file placeholders, edits and deletions - but a deleted message can then not be shown as text. This only affects new messages: text already saved stays, and text that was not saved cannot be brought back by switching this on again.",
+  "settings.filesNoneAtAll":
+    "Nothing is ticked: only who wrote, when and in which chat will be recorded.",
   "settings.filesNone":
     "Nothing is ticked: only the text of messages will be saved.",
   "settings.filesSave": "Save",
@@ -695,6 +701,7 @@ export const en = {
   "cv.editedUnknown": "Edited",
   "cv.deletedPreserved": "Deleted {time}",
   "cv.versionOriginal": "Original",
+  "cv.textWithheld": "Text not saved (switched off in Settings)",
   "cv.noHistory": "No earlier versions were stored.",
   "cv.selectChat": "Select a chat to read its archive.",
   "cv.back": "Back to chats",

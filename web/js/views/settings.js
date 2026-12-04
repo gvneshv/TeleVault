@@ -19,7 +19,7 @@
  *      only then can the policy be switched on, and the previewed count is sent back as the confirmation (the server counts again and refuses a stale one).
  *      Changing the months or the checkbox throws the preview away.
  *      Off by default; messages deleted in Telegram are kept unless the owner unticks the box.
- *   3c. "Files" (file-type policy, api/routes/media.py): which of photo / video / voice / audio / document are stored at all.
+ *   3c. "Files" (file-type policy, api/routes/media.py): which of photo / video / voice / audio / document are stored at all, and whether the message text is kept.
  *      One account-wide choice for the live archiver and every backfill; everything on by default.
  *      A type that is off is still recorded, just not downloaded.
  *      Plain checkboxes plus one Save button (a click on a box changes nothing by itself); the server answers with how many waiting files the change re-sorted.
@@ -118,7 +118,7 @@ const settingsViewState = {
     fix: null,
   },
   files: {
-    // null = not loaded (yet, or the load failed - see `error`), otherwise the answer of GET /api/media/policy ({photo, video, voice, audio, document}).
+    // null = not loaded (yet, or the load failed - see `error`), otherwise the answer of GET /api/media/policy ({photo, video, voice, audio, document, text}).
     policy: null,
     loading: false,
     busy: false,
@@ -130,6 +130,7 @@ const settingsViewState = {
       voice: true,
       audio: true,
       document: true,
+      text: true,
     },
     // {skipped, queued} of the last save, or null: a one-line confirmation.
     notice: null,
@@ -1427,6 +1428,8 @@ function attachDevicesHandlers(root) {
 // ---------------------------------------------------------------------------
 
 const FILE_KINDS = ["photo", "video", "voice", "audio", "document"];
+// The ticks of the card: the file kinds plus the message text (the server stores "text" next to the kinds, db.queries.save_media_policy).
+const POLICY_TICKS = [...FILE_KINDS, "text"];
 
 /** The one-line confirmation after a save: always "Saved", plus what happened to files that were already waiting.
  *  @returns {string} */
@@ -1573,17 +1576,19 @@ function renderFilesCard() {
   if (s.policy !== null) {
     const notice = filesNoticeText();
     const none = FILE_KINDS.every((k) => !s.form[k]);
+    const nothingAtAll = none && !s.form.text;
     body = `
       ${notice ? `<p class="settings-help retention-notice" role="status">${escapeHtml(notice)}</p>` : ""}
       <div class="files-kinds">
-        ${FILE_KINDS.map(
+        ${POLICY_TICKS.map(
           (k) => `<label class="retention-keep">
             <input type="checkbox" class="files-kind" data-kind="${k}" ${s.form[k] ? "checked" : ""} ${s.busy ? "disabled" : ""}>
             ${t("settings.filesKind." + k)}
           </label>`,
         ).join("")}
       </div>
-      ${none ? `<p class="settings-help">${t("settings.filesNone")}</p>` : ""}
+      ${!s.form.text ? `<p class="settings-help">${t("settings.filesTextOff")}</p>` : ""}
+      ${none ? `<p class="settings-help">${t(nothingAtAll ? "settings.filesNoneAtAll" : "settings.filesNone")}</p>` : ""}
       <div class="settings-actions">
         <button type="button" id="files-save" class="modal__btn modal__btn--primary" ${s.busy ? "disabled" : ""}>
           ${s.busy ? t("settings.filesSaving") : t("settings.filesSave")}
@@ -1624,7 +1629,7 @@ async function loadFiles(root) {
       await failFiles(res);
     } else {
       s.policy = await res.json();
-      for (const k of FILE_KINDS) s.form[k] = !!s.policy[k];
+      for (const k of POLICY_TICKS) s.form[k] = s.policy[k] ?? true;
     }
   } catch {
     s.policy = null;
@@ -1782,12 +1787,14 @@ function attachFilesHandlers(root) {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
-          Object.fromEntries(FILE_KINDS.map((k) => [k, s.form[k]])),
+          Object.fromEntries(POLICY_TICKS.map((k) => [k, s.form[k]])),
         ),
       });
       if (res.ok) {
         const data = await res.json();
-        s.policy = Object.fromEntries(FILE_KINDS.map((k) => [k, !!data[k]]));
+        s.policy = Object.fromEntries(
+          POLICY_TICKS.map((k) => [k, data[k] ?? true]),
+        );
         s.notice = { skipped: data.skipped, queued: data.queued };
       } else {
         await failFiles(res);
