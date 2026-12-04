@@ -19,6 +19,10 @@ Also in this release: **delete all stored data**, **message ignore rules** (skip
 4. Expect the **first backfill of each chat after migrating to be a full walk** (the new "how far was this chat backfilled" column starts empty; earlier runs recorded nothing per chat). It is safe - stored messages are skipped, never duplicated - and later backfills are incremental. For a large archive that first pass takes a while: it now pauses between pages and chats (see below).
 Until step 1 is done nothing breaks: the archiver records no name history, ignores no message and tracks no reading position (one warning), labels read as "none", the chat view draws no unread bar, the chat list shows no unread badges, no check marks are drawn on your messages, "Dismiss" answers 409 `archive_outdated`, saving a label, an ignore rule or the cleanup policy answers 409 `archive_outdated`, and the archiver logs one line and skips the cleanup.
 
+### Added - sender, date and "Go to" in the dismissed files list
+
+- Each row of "Show dismissed" now also shows who sent the file and the message's date and time (your own labels for people are used, as in the chat view), and has a **Go to** link that opens that message in its chat and closes the window. `GET /api/media/dismissed` items gained `chat_type` and `sender`. Reload the page once (service worker cache v74); no migration.
+
 ### Added - readable names for nameless files, "Dismiss" and "Show dismissed" for files that could not be saved
 
 - **Files without a name of their own** (photos, voice messages, audio, video) are saved as `televault-<chat>-<type>-<DDMMYY_HHMMSS>.<ext>`, for example `televault-bogdan-audio_message-011226_234412.ogg`, instead of `televault-<number>.<ext>`. The chat part keeps letters and digits of any script (at most 30 characters), the time is the message's in your browser's time zone. Files that have the sender's own name keep it. Done in the browser (`generatedBaseName` in `web/js/lib/media-view.js`); the server's name is only the fallback.
