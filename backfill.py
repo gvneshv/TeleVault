@@ -120,6 +120,7 @@ from typing import Any, Callable, Sequence
 from datetime import datetime, timezone
 
 from telethon import TelegramClient, functions, utils
+from telethon.tl.types import MessageActionPhoneCall
 from telethon.sessions import StringSession
 from telethon.errors import FloodWaitError
 from telethon.tl.types import PeerChat
@@ -132,7 +133,7 @@ from utils.text_matching import matches_any
 from utils.atomic_write import atomic_write_json
 from handlers.helpers import get_chat_type, get_sender_fields, resolve_message_text
 from handlers.ingest_filter import is_self_destructing, matchable_text
-from handlers.media_filter import media_kind, media_size
+from handlers.media_filter import media_kind, media_size, media_tg_id
 from api.process_utils import is_archiver_running, is_backfill_running
 from utils.account import AccountContextError, load_account_context
 from utils.telegram_client import client_options
@@ -543,6 +544,9 @@ async def backfill_chat(
             date=message.date,
             media_kind=kind,
             media_size=media_size(message) if kind else None,
+            media_tg_id=media_tg_id(message) if kind else None,
+            # A call record is a label we made, not words anybody wrote: the Text switch never removes it.
+            service=isinstance(getattr(message, "action", None), MessageActionPhoneCall),
             # "text only" records the file without queueing it; the owner's file-type choice is applied inside insert_message().
             media_skip=mode == "text",
             # Batched below, not per-row - see insert_message()'s docstring.
@@ -563,6 +567,7 @@ async def backfill_chat(
                     kind=kind,
                     size_bytes=media_size(message),
                     commit=False,
+                    media_tg_id=media_tg_id(message),
                 )
 
         if processed % PROGRESS_INTERVAL == 0:

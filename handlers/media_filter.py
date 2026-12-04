@@ -104,6 +104,19 @@ def media_size(message: Any) -> int | None:
     return size if isinstance(size, int) and not isinstance(size, bool) and size >= 0 else None
 
 
+def media_tg_id(message: Any) -> int | None:
+    """
+    Telegram's own id of the message's photo or document, or None when it has none or the object lacks the attribute.
+
+    The id changes when an edit swaps the file and stays when only the caption changes, which is what edit tracking compares (db.queries.record_edit()).
+    Metadata only; an id is not a secret, but it is never logged either.
+    """
+    media = getattr(message, "media", None)
+    item = getattr(media, "photo", None) if isinstance(media, MessageMediaPhoto) else getattr(media, "document", None)
+    file_id = getattr(item, "id", None)
+    return file_id if isinstance(file_id, int) and not isinstance(file_id, bool) else None
+
+
 def media_file_name(message: Any) -> str | None:
     """
     The file name the sender gave a document ("report.xlsx"), exactly as Telegram reports it, or None (photos and voice messages have none).

@@ -165,10 +165,10 @@ class TestNewMessageHandler:
     def test_text_message_is_persisted_with_resolved_fields(self, new_message_handler, recorded):
         run(new_message_handler(FakeEvent(text="hello world")))
         assert len(recorded["persist"]) == 1
-        (chat_id, chat_name, chat_type, chat_username, sender_id, username, first, last, msg_id, text, date, kind, size) = recorded["persist"][0]
+        (chat_id, chat_name, chat_type, chat_username, sender_id, username, first, last, msg_id, text, date, kind, size, tg_file_id, service) = recorded["persist"][0]
         assert (chat_id, chat_name, chat_type, sender_id, msg_id, text) == (123, "Bob", "private", 55, 9, "hello world")
         assert username == "bob" and date == NOW
-        assert (kind, size) == (None, None)
+        assert (kind, size, tg_file_id, service) == (None, None, None, False)
 
     def test_a_message_with_nothing_to_store_is_skipped(self, new_message_handler, recorded):
         run(new_message_handler(FakeEvent(text="")))
@@ -178,11 +178,11 @@ class TestNewMessageHandler:
         run(new_message_handler(FakeEvent(text="", media=PHOTO)))
         assert len(recorded["persist"]) == 1
         args = recorded["persist"][0]
-        assert args[9] is None and args[11:] == ("photo", None)
+        assert args[9] is None and args[11:13] == ("photo", None)
 
     def test_a_media_only_file_carries_its_declared_size(self, new_message_handler, recorded):
         run(new_message_handler(FakeEvent(text="", media=file_media(VIDEO_ATTRIBUTE, size=4096))))
-        assert recorded["persist"][0][11:] == ("video", 4096)
+        assert recorded["persist"][0][11:13] == ("video", 4096)
 
     def test_a_caption_is_kept_next_to_the_media_kind(self, new_message_handler, recorded):
         run(new_message_handler(FakeEvent(text="look", media=PHOTO)))
@@ -198,6 +198,12 @@ class TestNewMessageHandler:
         action = MessageActionPhoneCall(call_id=1, reason=PhoneCallDiscardReasonMissed())
         run(new_message_handler(FakeEvent(text="", action=action)))
         assert recorded["persist"][0][9] == "[Missed call]"
+        # The label is TeleVault's own: the Text switch must never withhold it.
+        assert recorded["persist"][0][14] is True
+
+    def test_the_telegram_file_id_is_passed_on_for_edit_tracking(self, new_message_handler, recorded):
+        run(new_message_handler(FakeEvent(text="", media=PHOTO)))
+        assert recorded["persist"][0][13] == 1  # PHOTO's id
 
     def test_event_without_chat_id_is_skipped_with_a_warning(self, new_message_handler, recorded, caplog):
         with caplog.at_level(logging.WARNING, logger="handlers.on_message"):
@@ -247,7 +253,7 @@ class TestEditedHandler:
         assert len(recorded["edit"]) == 1
         args = recorded["edit"][0]
         assert args[0] == 123 and args[4] == 55 and args[9] == "edited text"
-        assert args[12:] == (None, None)
+        assert args[12:] == (None, None, None)
 
     def test_event_without_chat_id_is_skipped_with_a_warning(self, edited_handler, recorded, caplog):
         with caplog.at_level(logging.WARNING, logger="handlers.on_edit"):
@@ -266,7 +272,7 @@ class TestEditedHandler:
     def test_an_edit_of_a_media_only_message_is_passed_on_without_text(self, edited_handler, recorded):
         run(edited_handler(FakeEvent(text="", media=PHOTO, edit_date=NOW)))
         args = recorded["edit"][0]
-        assert args[9] is None and args[12:] == ("photo", None)
+        assert args[9] is None and args[12:] == ("photo", None, 1)  # kind, size, Telegram file id (PHOTO.photo.id)
 
     def test_an_edit_of_a_sticker_is_still_skipped(self, edited_handler, recorded):
         run(edited_handler(FakeEvent(text="", media=file_media(STICKER_ATTRIBUTE))))

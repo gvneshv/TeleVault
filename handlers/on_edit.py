@@ -34,7 +34,7 @@ from sqlalchemy.exc import OperationalError
 import db
 from handlers import ingest_filter
 from handlers.helpers import get_chat_type, get_sender_fields
-from handlers.media_filter import media_kind, media_size
+from handlers.media_filter import media_kind, media_size, media_tg_id
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +54,7 @@ def _persist_edit(
     date,
     media_kind: str | None = None,
     media_size: int | None = None,
+    media_tg_id: int | None = None,
 ) -> None:
     """
     Synchronous DB work for a single edit event - see this module's docstring for why this runs via asyncio.to_thread() rather than inline.
@@ -64,8 +65,9 @@ def _persist_edit(
     record_edit() itself ignores an event that changes nothing (NULL -> NULL, link previews, ...).
     The insert below only runs for the "we never saw the original" case, where a media-only message would otherwise be missing from the archive entirely.
 
-    Not tracked yet: a file REPLACED by an edit (a different photo, same caption).
-    The archive keeps no fingerprint of the file that would tell, so such an event looks like "nothing changed".
+    A file REPLACED by an edit (a different photo, same caption), added or removed is tracked as well:
+    the version is recorded and the old file is kept in the edit history (db.queries.record_edit()).
+    `media_*` describe the message as it is NOW (None = no file we store).
     """
     with db.get_connection() as conn:
         # Guard: ensure the chat and sender rows exist.
@@ -96,6 +98,10 @@ def _persist_edit(
             chat_id=chat_id,
             new_text=new_text,
             edited_at=edited_at,
+            track_media=True,
+            media_kind=media_kind,
+            media_size=media_size,
+            media_tg_id=media_tg_id,
         )
 
         if not found:
@@ -115,6 +121,7 @@ def _persist_edit(
                 is_edited=True,
                 media_kind=media_kind,
                 media_size=media_size,
+                media_tg_id=media_tg_id,
             )
             if new_text is None and inserted:
                 logger.info(f"Edit received for unknown media message {tg_message_id} in chat {chat_id} - inserted as a new record.")
@@ -212,6 +219,7 @@ def register(client) -> None:
                 message.date,
                 kind,
                 media_size(message) if kind else None,
+                media_tg_id(message) if kind else None,
             )
         except OperationalError:
             logger.error(

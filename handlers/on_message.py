@@ -29,6 +29,7 @@ import logging
 from telethon import events, utils
 from telethon.tl.types import (
     MessageActionChatMigrateTo,
+    MessageActionPhoneCall,
     MessageActionChannelMigrateFrom,
     PeerChat,
     PeerChannel,
@@ -38,7 +39,7 @@ from sqlalchemy.exc import OperationalError
 import db
 from . import ingest_filter
 from .helpers import get_chat_type, get_sender_fields, resolve_message_text
-from .media_filter import media_kind, media_size
+from .media_filter import media_kind, media_size, media_tg_id
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +71,8 @@ def _persist_message(
     date,
     media_kind: str | None = None,
     media_size: int | None = None,
+    media_tg_id: int | None = None,
+    service: bool = False,
 ) -> None:
     """
     Synchronous DB work for a single archived message - see this module's docstring for why this runs via asyncio.to_thread() rather than inline.
@@ -108,6 +111,8 @@ def _persist_message(
             date=date,
             media_kind=media_kind,
             media_size=media_size,
+            media_tg_id=media_tg_id,
+            service=service,
         )
 
 
@@ -263,6 +268,9 @@ def register(client) -> None:
                 message.date,
                 kind,
                 media_size(message) if kind else None,
+                media_tg_id(message) if kind else None,
+                # A call record is a label we made, not words anybody wrote: the Text switch never removes it.
+                isinstance(action, MessageActionPhoneCall),
             )
 
         except OperationalError:
