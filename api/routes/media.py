@@ -57,6 +57,7 @@ from sqlalchemy.exc import ProgrammingError
 import db
 from db import read_queries
 from api.dependencies import DecodedAccessToken, get_archive_connection, get_archive_write_connection, get_current_user
+from api.schemas.message import SenderOut
 from config import settings
 from db.queries import RETRYABLE_MEDIA_STATUSES
 from utils.validation import DISMISSED_LIST_LIMIT, GIVE_UP_MAX_IDS
@@ -110,6 +111,9 @@ class DismissedItem(BaseModel):
     message_id: int
     chat_id: int
     chat_name: str | None = None
+    chat_type: str | None = None
+    # Who sent the message (None for a post without a sender); `resolved_name` is the name to show.
+    sender: SenderOut | None = None
     kind: str
     status: str
     size_bytes: int | None = None

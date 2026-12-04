@@ -1184,7 +1184,8 @@ def get_media_usage(conn: Connection) -> dict[str, Any]:
 def list_dismissed_media(conn: Connection, limit: int) -> dict[str, Any]:
     """
     The dismissed files for the "Show dismissed" list: {"items": [...], "total": n}, newest message first, files skipped for good last.
-    Each item: message_id (messages.id), chat_id, chat_name (None when the chat row is gone), kind, status, size_bytes, media_name, date, given_up.
+    Each item: message_id (messages.id), chat_id, chat_name and chat_type (None when the chat row is gone),
+    sender (as in a message row, None for a message without one, e.g. a channel post), kind, status, size_bytes, media_name, date, given_up.
     At most `limit` items; `total` is how many there are, so the page can say "showing 500 of 1200".
     Empty on an archive without the columns (nothing can have been dismissed there).
     """
@@ -1196,9 +1197,11 @@ def list_dismissed_media(conn: Connection, limit: int) -> dict[str, Any]:
     name_sql = "mm.file_name" if media_has_file_name(conn) else "CAST(NULL AS TEXT)"
     rows = conn.execute(
         sql_text(
-            f"SELECT m.id AS message_id, m.chat_id, c.name AS chat_name, mm.kind, mm.status, mm.size_bytes, {name_sql} AS media_name, "
+            f"SELECT m.id AS message_id, m.chat_id, c.name AS chat_name, c.chat_type, "
+            "s.sender_id, s.username AS sender_username, s.first_name AS sender_first_name, s.last_name AS sender_last_name, "
+            f"mm.kind, mm.status, mm.size_bytes, {name_sql} AS media_name, "
             f"m.date, {given_up_sql} AS given_up, COUNT(*) OVER () AS total "
-            "FROM message_media mm JOIN messages m ON m.id = mm.message_id LEFT JOIN chats c ON c.chat_id = m.chat_id "
+            "FROM message_media mm JOIN messages m ON m.id = mm.message_id LEFT JOIN chats c ON c.chat_id = m.chat_id LEFT JOIN senders s ON s.sender_id = m.sender_id "
             "WHERE mm.dismissed_at IS NOT NULL "
             "ORDER BY given_up, m.date DESC, m.id DESC LIMIT :limit"
         ),
@@ -1207,7 +1210,16 @@ def list_dismissed_media(conn: Connection, limit: int) -> dict[str, Any]:
     conn.rollback()
     if not rows:
         return empty
-    return {"items": [{k: v for k, v in dict(r).items() if k != "total"} for r in rows], "total": int(rows[0]["total"])}
+    items = []
+    for r in rows:
+        item = {k: v for k, v in dict(r).items() if k != "total" and not k.startswith("sender_")}
+        item["sender"] = (
+            {"sender_id": r["sender_id"], "username": r["sender_username"], "first_name": r["sender_first_name"], "last_name": r["sender_last_name"]}
+            if r["sender_id"] is not None
+            else None
+        )
+        items.append(item)
+    return {"items": items, "total": int(rows[0]["total"])}
 
 
 def get_media_file_record(conn: Connection, message_id: int) -> dict[str, Any] | None:

@@ -23,8 +23,10 @@ def seed(name: str) -> None:
 
     def go(conn):
         q.upsert_chat(conn, chat_id=11, name="c", chat_type="private")
+        q.upsert_sender(conn, 77, "ann", "Ann", "Lee")
         for i, _ in enumerate(STATUSES, start=1):
-            q.insert_message(conn, tg_message_id=i, chat_id=11, sender_id=None, text=None, date=T0, media_kind="video", media_size=100 * i)
+            # Message 1 has no sender (like a channel post); the others are from Ann.
+            q.insert_message(conn, tg_message_id=i, chat_id=11, sender_id=None if i == 1 else 77, text=None, date=T0, media_kind="video", media_size=100 * i)
         for i, status in enumerate(STATUSES, start=1):
             conn.execute(
                 sa.text("UPDATE message_media SET status = :s WHERE message_id = (SELECT id FROM messages WHERE tg_message_id = :t)"),
@@ -95,6 +97,28 @@ def test_the_list_shows_chat_type_size_and_puts_skipped_files_last(client, world
     assert [i["given_up"] for i in after] == [False, False, True] and after[-1]["message_id"] == first
     usage = client.get(USAGE, headers=auth(world["alice"]["token"])).json()
     assert (usage["dismissed"], usage["given_up"]) == (2, 1)
+
+
+def test_the_list_says_who_sent_each_file_and_when_and_how_to_open_the_message(client, world):  # noqa: F811
+    seed(world["alice"]["archive"])
+    client.post(DISMISS, headers=auth(world["alice"]["token"]))
+    items = client.get(LIST, headers=auth(world["alice"]["token"])).json()["items"]
+    by_status = {i["status"]: i for i in items}
+    assert by_status["too_large"]["sender"] is None  # message 1 has no sender
+    ann = by_status["failed"]["sender"]
+    assert (ann["sender_id"], ann["resolved_name"]) == (77, "Ann Lee")
+    assert by_status["failed"]["chat_type"] == "private" and by_status["failed"]["chat_id"] == 11
+    assert by_status["failed"]["date"].startswith("20")  # an ISO date the page formats itself
+    # message_id is messages.id - the id the chat route "#/chats/<chat>/m/<id>" opens around.
+    on_archive(
+        world["alice"]["archive"],
+        lambda c: assert_ids(c, {i["message_id"]: i for i in items}),
+    )
+
+
+def assert_ids(conn, items) -> None:
+    rows = conn.execute(sa.text("SELECT id, chat_id FROM messages")).all()
+    assert {i["message_id"] for i in items.values()} <= {r[0] for r in rows}
 
 
 def test_skipping_for_good_only_touches_dismissed_refused_files(client, world):  # noqa: F811
