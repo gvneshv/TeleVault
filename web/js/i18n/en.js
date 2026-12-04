@@ -92,6 +92,7 @@ export const en = {
   "settings.dismissedIntro":
     'These files could not be saved and were dismissed. "Try again" puts every file in this list back in the download queue, so after freeing space or raising a limit you only need to skip the ones you do not want. "Skip for good" means "Try again" will never queue that file. There is no undo button. To get such a file back, delete that chat\'s stored data and backfill it again.',
   "settings.dismissedSkip": "Skip for good",
+  "settings.dismissedGoTo": "Go to",
   "settings.dismissedSkipped": "Skipped for good",
   "settings.dismissedNone": "No dismissed files.",
   "settings.dismissedShowing": "Showing {shown} of {total} files.",

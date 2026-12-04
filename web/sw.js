@@ -127,9 +127,10 @@
  * v72 (readable names for nameless files, "Dismiss" for files that could not be saved): changed js/lib/media-view.js, js/views/chat-view.js,
  * js/views/settings.js and i18n/{en,uk}.js (new settings.filesDismiss*); no file added or removed.
  * v73 ("Show dismissed"): ADDED js/lib/dismissed-dialog.js; changed js/views/settings.js, css/base.css and i18n/{en,uk}.js.
+ * v74 (dismissed files: sender, date and a "Go to" link): changed js/lib/dismissed-dialog.js, css/base.css and i18n/{en,uk}.js (new settings.dismissedGoTo).
  */
 
-const CACHE_NAME = "televault-shell-v73";
+const CACHE_NAME = "televault-shell-v74";
 const SHELL_FILES = [
   "/",
   "/index.html",

@@ -3913,6 +3913,11 @@ Its hit area is wider than what is drawn, so it is easy to grab. */
 }
 
 .dismissed-row__side {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  text-align: center;
   flex: none;
   font-size: 12.5px;
   color: var(--color-ink-muted);
@@ -3920,4 +3925,9 @@ Its hit area is wider than what is drawn, so it is easy to grab. */
 
 .dismissed-row--given-up .dismissed-row__main {
   opacity: 0.6;
+}
+/* "Go to" is a link (it navigates) drawn like the window's buttons. */
+.dismissed-row__go {
+  text-decoration: none;
+  text-align: center;
 }

@@ -8,24 +8,51 @@
  *  - "Skip for good": "Try again" never queues that file.
  *    There is no undo button; the way back is deleting the chat's data and backfilling it again.
  *
+ * Each row says where the file came from (chat, sender, the message's date) and has a "Go to" link that opens that message in its chat
+ * (the same `#/chats/<chat>/m/<id>` route as a search hit; the Chats tab comes forward by itself) and closes this window.
+ *
  * Built with DOM APIs and textContent only (chat names and file names are other people's text).
  * Reuses .modal-overlay / .modal (base.css).
  * Escape, the Close button and a click on the backdrop close it; `onChange` runs once on close when something was skipped, so Settings can refresh its numbers.
  */
 
-import { t } from "../i18n.js";
+import { t, getCurrentLang } from "../i18n.js";
 import { apiFetch } from "./auth.js";
 import { describeError } from "./errors.js";
 import { formatBytes } from "./media-view.js";
 import { showConfirm } from "./dialog.js";
+import { chatDisplayName, fetchDisplayNames } from "./display-names.js";
+import { chatRouteHash } from "./router.js";
 
 /** A message with the number filled in; `{n}` is the only placeholder used here. */
 const fill = (text, values) =>
   text.replace(/\{(\w+)\}/g, (_, key) => String(values[key] ?? ""));
 
-/** One list row, as a <li>.
- *  `onSkip(row)` is called by its button. */
-function buildRow(item, onSkip) {
+/** The message's date and time in the app language, "-" when missing. */
+function formatWhen(iso) {
+  const date = iso ? new Date(iso) : null;
+  if (!date || Number.isNaN(date.getTime())) return "-";
+  return date.toLocaleString(getCurrentLang() === "uk" ? "uk-UA" : "en-US", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
+/** The "Skipped for good" text that replaces a row's button. */
+function skippedLabel() {
+  const label = document.createElement("span");
+  label.textContent = t("settings.dismissedSkipped");
+  return label;
+}
+
+/**
+ * One list row, as a <li>.
+ * @param {object} item - one entry of GET /api/media/dismissed
+ * @param {Map<number, string>} labels - the owner's own names for senders / private chats (display-names.js)
+ * @param {(item: object, li: HTMLElement, side: HTMLElement) => void} onSkip - called by the "Skip for good" button
+ * @param {() => void} onGo - called when the "Go to" link is used (the window closes; the link itself navigates)
+ */
+function buildRow(item, labels, onSkip, onGo) {
   const li = document.createElement("li");
   li.className = "dismissed-row";
   if (item.given_up) li.classList.add("dismissed-row--given-up");
@@ -33,7 +60,11 @@ function buildRow(item, onSkip) {
   const main = document.createElement("div");
   main.className = "dismissed-row__main";
   const chat = document.createElement("strong");
-  chat.textContent = item.chat_name || `#${item.chat_id}`;
+  chat.textContent = chatDisplayName(
+    labels,
+    item,
+    item.chat_name || `#${item.chat_id}`,
+  );
   const detail = document.createElement("span");
   detail.className = "dismissed-row__detail";
   const parts = [
@@ -45,13 +76,27 @@ function buildRow(item, onSkip) {
   const why = document.createElement("span");
   why.className = "dismissed-row__why";
   why.textContent = t(`media.status.${item.status}`);
-  main.append(chat, detail, why);
+  // "<sender> · <date>": a message without a sender (a channel post) shows only the date.
+  const from = document.createElement("span");
+  from.className = "dismissed-row__detail";
+  const senderName = item.sender
+    ? (labels.get(item.sender.sender_id) ?? item.sender.resolved_name)
+    : "";
+  from.textContent = [senderName, formatWhen(item.date)]
+    .filter(Boolean)
+    .join(" · ");
+  main.append(chat, detail, from, why);
   li.append(main);
 
   const side = document.createElement("div");
   side.className = "dismissed-row__side";
+  const go = document.createElement("a");
+  go.className = "modal__btn dismissed-row__go";
+  go.href = chatRouteHash(item.chat_id, item.message_id);
+  go.textContent = t("settings.dismissedGoTo");
+  go.addEventListener("click", onGo);
   if (item.given_up) {
-    side.textContent = t("settings.dismissedSkipped");
+    side.append(skippedLabel());
   } else {
     const button = document.createElement("button");
     button.type = "button";
@@ -60,6 +105,7 @@ function buildRow(item, onSkip) {
     button.addEventListener("click", () => onSkip(item, li, side));
     side.append(button);
   }
+  side.append(go);
   li.append(side);
   return li;
 }
@@ -142,7 +188,8 @@ function showDismissedDialog({ onChange } = {}) {
         changed = true;
         item.given_up = true;
         li.classList.add("dismissed-row--given-up");
-        side.textContent = t("settings.dismissedSkipped");
+        // Swap only the button: the "Go to" link next to it must stay.
+        side.querySelector("button")?.replaceWith(skippedLabel());
       } catch {
         status.textContent = t("common.error");
       }
@@ -158,6 +205,7 @@ function showDismissedDialog({ onChange } = {}) {
           return;
         }
         const body = await res.json();
+        const labels = await fetchDisplayNames();
         status.textContent =
           body.total > body.items.length
             ? fill(t("settings.dismissedShowing"), {
@@ -167,7 +215,9 @@ function showDismissedDialog({ onChange } = {}) {
             : body.items.length === 0
               ? t("settings.dismissedNone")
               : "";
-        list.replaceChildren(...body.items.map((item) => buildRow(item, skip)));
+        list.replaceChildren(
+          ...body.items.map((item) => buildRow(item, labels, skip, finish)),
+        );
       } catch {
         status.textContent = t("common.error");
       }
