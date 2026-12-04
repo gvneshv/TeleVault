@@ -9,15 +9,40 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-The **display names + name history** release (Roadmap Phase 3). Give any sender your own label ("Mum"), and see the names TeleVault has seen them under.
-Also in this release: **delete all stored data**, **message ignore rules** (skip messages by text before they are archived) the **"Unread messages" bar** in the chat view, **unread badges** in the chat list, a **Dismiss** button on that bar, **read receipts** (check marks on your own messages) in private chats and an **automatic cleanup** (retention policy) that deletes old archived messages.
+_Nothing yet._
+
+---
+
+## [3.2.0] - 2026-12-05
+
+The **files and display names** release. A minor release: nothing existing was broken or removed, and a great deal was added on top of 3.1.0 - about thirty changes, listed below.
+
+- **Files are archived.** Photos, videos, voice messages, audio and documents are downloaded and kept (live and from a backfill), shown in the chat view, saved under readable names, counted against a storage limit, retried, dismissed or skipped for good, and deleted together with their messages. Settings -> Files switches each type on or off, and now also the **message text** itself.
+- **Edits are versions of the words and the file**, with the replaced file kept in the edit history.
+- **Display names and name history** (Roadmap Phase 3): give any sender your own label ("Mum"), and see the names TeleVault has seen them under.
+- **Reading state:** the "Unread messages" bar and its Dismiss button, unread badges in the chat list, read receipts (check marks) on your own messages in private chats.
+- **Data control:** delete all stored data, message ignore rules, an automatic cleanup (retention policy), and encrypted database backups (`scripts/backup.py`).
+- **Backfill:** a chat picker, several chats at once, modes, a cooldown, gentler pacing, and files of old messages.
+- **Telegram rules:** what the app says about itself to Telegram, and gentler requests.
 
 **Upgrading from 3.1.0** (each step is safe to repeat):
-1. `python scripts/migrate_archives.py --dry-run`, then without `--dry-run` (adds the two sender-name tables, the two ignore-rule tables, the retention table, four columns on `chats` (your reading position, a local "dismissed up to" position, how far the other person has read, and how far a backfill has walked the chat) and one index on `messages` to every existing archive; the index is built in a moment but blocks writes while it is built, so run this with the archiver stopped; **nothing migrates them automatically**).
+1. `python scripts/migrate_archives.py --dry-run`, then without `--dry-run`. It adds, to every existing archive: the two sender-name tables, the two ignore-rule tables, the retention table, four columns on `chats` (your reading position, a local "dismissed up to" position, how far the other person has read, and how far a backfill has walked the chat), one index on `messages`, the file tables and columns (`message_media`, `media_skipped_kinds`, the file name, the "dismissed" and "skipped for good" marks) and the Text switch / edit-history columns and table. The index is built in a moment but blocks writes while it is built, so run this with the archiver stopped; **nothing migrates archives automatically**. The control database needs no new migration for this release; `alembic -c alembic_control.ini upgrade head` is safe to run anyway.
 2. Restart the archiver once: it copies your Telegram reading positions, and how far each private chat's other person has read your messages, into the new columns when it starts, and starts the automatic-cleanup job (the name-history, ignore-rule, badge and Dismiss features need no restart; the cleanup does nothing until you turn it on in Settings).
-3. Reload the web page once (the service worker cache is now v59; it updates itself, a reload just makes it immediate).
+3. Reload the web page once (the service worker cache is now v75; it updates itself, a reload just makes it immediate).
 4. Expect the **first backfill of each chat after migrating to be a full walk** (the new "how far was this chat backfilled" column starts empty; earlier runs recorded nothing per chat). It is safe - stored messages are skipped, never duplicated - and later backfills are incremental. For a large archive that first pass takes a while: it now pauses between pages and chats (see below).
-Until step 1 is done nothing breaks: the archiver records no name history, ignores no message and tracks no reading position (one warning), labels read as "none", the chat view draws no unread bar, the chat list shows no unread badges, no check marks are drawn on your messages, "Dismiss" answers 409 `archive_outdated`, saving a label, an ignore rule or the cleanup policy answers 409 `archive_outdated`, and the archiver logs one line and skips the cleanup.
+Until step 1 is done nothing breaks: the archiver downloads no files and the Settings -> Files switches answer 409 `archive_outdated`, edits record only words, the archiver records no name history, ignores no message and tracks no reading position (one warning), labels read as "none", the chat view draws no unread bar, the chat list shows no unread badges, no check marks are drawn on your messages, "Dismiss" answers 409 `archive_outdated`, saving a label, an ignore rule or the cleanup policy answers 409 `archive_outdated`, and the archiver logs one line and skips the cleanup.
+
+### Added - a Text switch, and edits that include files
+
+- **Settings -> Files has a new tick, "Message text".** Unticked, new messages are recorded **without their words**: who wrote, when, in which chat, the file placeholders, edits and deletions are still saved, but a deleted message can no longer be shown as text. The chat says "Text not saved (switched off in Settings)". It only affects new messages: text already saved stays, and words that were not saved cannot be brought back by ticking it again. Call records (`[Missed call]`, ...) are labels TeleVault makes itself and are always kept. Unticking everything records only who wrote, when and where.
+- **Edits are now versions of the words AND the file.** Replacing a photo with a video, adding or removing a file, or changing both at once is recorded as an edit, even when the words stayed the same. Every edit is judged by the settings of that moment: an audio file added while Audio is off is shown everywhere as "Audio - not saved (switched off or stopped in Settings)", and the next edit that adds a video is saved normally. A message with text and a file shows both, and all of its edits are counted.
+- **The replaced file is kept** (new table `message_media_history`): the edit history shows each earlier file next to its words and opens it from the kept copy (`GET /api/media/history/{id}/file`, served by the same safety rules as any file). Kept files count in the storage figures, go away with their message (purge, clear, automatic cleanup) and are never removed by the orphan sweep. A file that was replaced before it was downloaded says "replaced before it was saved".
+- **Limits, stated plainly:**
+  - while Text is off, a pure words-only edit of a message whose words were not saved is not counted (Telegram sends the same event for link previews, and without the old words the two cannot be told apart);
+  - files archived before this release have no fingerprint yet, so an edit that keeps the same kind of file is not seen as a replacement until the fingerprint is learned from the next edit event;
+  - only messages that arrive from now on are tracked this way.
+- **Upgrading:** one new archive migration (`i6d0f4b8c137`: `messages.text_withheld`, `message_media.tg_media_id`, three columns on `message_edits`, the `message_media_history` table, and `text` accepted in `media_skipped_kinds`): run `python scripts/migrate_archives.py`. Until then the Text switch answers 409 `archive_outdated` when you try to turn it off, edits record only words as before, and everything else works. Restart the archiver and reload the page once (service worker cache v75).
+- The file id key used for files in the chat view is now strictly digits (optionally `h` + digits); anything else becomes `0`, so a bad value can no longer reach a URL or the markup.
 
 ### Added - sender, date and "Go to" in the dismissed files list
 
@@ -1538,7 +1563,8 @@ message_deletions (id PK, message_id FK, text_snapshot, deleted_at)
 
 ---
 
-[Unreleased]: https://github.com/gvneshv/TeleVault/compare/v3.1.0...HEAD
+[Unreleased]: https://github.com/gvneshv/TeleVault/compare/v3.2.0...HEAD
+[3.2.0]: https://github.com/gvneshv/TeleVault/compare/v3.1.0...v3.2.0
 [3.1.0]: https://github.com/gvneshv/TeleVault/compare/v3.0.0...v3.1.0
 [3.0.0]: https://github.com/gvneshv/TeleVault/compare/v2.1.0...v3.0.0
 [2.1.0]: https://github.com/gvneshv/TeleVault/compare/v2.0.0...v2.1.0

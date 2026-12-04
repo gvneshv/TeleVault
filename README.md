@@ -9,7 +9,7 @@ been archived.
 > Telegram Messenger or Telegram FZ-LLC. Use of this software is at your own
 > risk and responsibility.
 
-**Phase 1 (userbot):** text messages only, all chat types, PostgreSQL storage.
+**Phase 1 (userbot):** all chat types, PostgreSQL storage (text first; files since 3.2.0).
 **Phase 2 (web UI):** read-only REST API + installable PWA - Chats, Messages,
 Deleted, Stats, and Health views, backfill for historical messages, a
 per-view chat filter, EN/UK language support, and light/dark themes.
@@ -27,8 +27,12 @@ per-view chat filter, EN/UK language support, and light/dark themes.
 > [`v3.0.0`](CHANGELOG.md#300--2026-10-21). The chat view (one Telegram-like
 > place for chats, messages and deleted messages), per-archive database logins,
 > the "chats not archived" list and your own messages on the right shipped in
-> [`v3.1.0`](CHANGELOG.md#310--2026-11-07). See the CHANGELOG for the full
-> writeup and what's next.
+> [`v3.1.0`](CHANGELOG.md#310--2026-11-07). Archiving of files (photos,
+> video, voice messages, audio, documents) with per-type switches, a Text
+> switch and edit history that includes files, display names and name history,
+> unread bars and read receipts, ignore rules, automatic cleanup and encrypted
+> backups shipped in [`v3.2.0`](CHANGELOG.md#320--2026-12-05). See the
+> CHANGELOG for the full writeup and what's next.
 
 ---
 
@@ -283,6 +287,7 @@ televault/
 │   │   ├── stats.py
 │   │   ├── health.py
 │   │   ├── backfill.py
+│   │   ├── media.py          # file policy (incl. the Text switch), usage, retry/dismiss/skip, serving stored files
 │   │   └── telethon.py       # archiver process status/start/stop, backed by the heartbeat file - read by the nav rail's toggle and the Backfill page
 │   ├── schemas/               # Pydantic v2 response models
 │   │   ├── chat.py
@@ -293,6 +298,7 @@ televault/
 │   ├── process_utils.py       # per-account single-instance guard + heartbeat-file reading, shared by the workers and the telethon status route
 │   └── server.py              # FastAPI app + static file mount
 ├── backfill.py                # Historical-message import for one account (--user-id N); can't run at the same time as that account's live archiver (same Telegram session)
+├── media_downloader.py        # Downloads the files of archived messages for one account (runs inside the live archiver)
 ├── main.py                    # Live archiver for one account (--user-id N)
 ├── config.py                  # Settings loader (.env -> Settings dataclass)
 ├── db/
@@ -303,9 +309,12 @@ televault/
 ├── scripts/
 │   ├── migrate_sqlite_to_postgres.py  # One-time SQLite -> Postgres data migration
 │   ├── manage_admin.py                # Admin/invite management from a shell (recovery path)
+│   ├── migrate_archives.py            # Applies new archive migrations to every existing archive (nothing does it automatically)
+│   ├── backup.py                      # Encrypted backups of the control database and every archive
 │   └── toggle_archiver.ps1 / .bat     # Windows shortcut to start/stop one account's live archiver (-UserId N)
 ├── handlers/
 │   ├── helpers.py       # Shared Telethon entity utilities
+│   ├── media_filter.py  # Which media kind a message carries, its size and Telegram file id
 │   ├── on_message.py    # NewMessage handler
 │   ├── on_delete.py     # MessageDeleted handler
 │   └── on_edit.py       # MessageEdited handler
@@ -318,8 +327,10 @@ televault/
 │   │   │   ├── en.js
 │   │   │   └── uk.js
 │   │   ├── lib/               # Shared helpers
+│   │   │   ├── dismissed-dialog.js # "Show dismissed" window of Settings -> Files
 │   │   │   ├── dom.js
 │   │   │   ├── errors.js
+│   │   │   ├── media-view.js    # Files in the chat view: boxes, players, names, notes about files that were not saved
 │   │   │   ├── pagination.js
 │   │   │   └── router.js        # Hash routes of the chat view (#/chats/<id>[/m/<messageId>]), ids only
 │   │   ├── views/              # One controller per nav tab

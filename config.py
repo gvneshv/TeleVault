@@ -50,7 +50,7 @@ logger = logging.getLogger(__name__)
 
 # TeleVault's own version - the one place it is written down.
 # api/server.py reports it as the API version and utils/telegram_client.py sends it to Telegram as the app version, so bump it here at a release.
-APP_VERSION = "3.1.0"
+APP_VERSION = "3.2.0"
 
 
 # Resolve .env relative to this file, not the working directory.
