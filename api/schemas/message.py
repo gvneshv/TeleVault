@@ -59,6 +59,20 @@ class SenderOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class EditFileOut(BaseModel):
+    """
+    The file a message carried in one version (before or after an edit).
+    `history_id` is set for a kept EARLIER file (fetched from GET /api/media/history/{history_id}/file)
+    and None for the message's current one (GET /api/media/file/{message id}).
+    """
+
+    kind: Literal["photo", "video", "voice", "audio", "document"]
+    status: Literal["pending", "stored", "too_large", "disk_full", "unavailable", "failed", "skipped"]
+    size_bytes: int | None = None
+    name: str | None = None
+    history_id: int | None = None
+
+
 class EditOut(BaseModel):
     """
     One record from the message_edits table.
@@ -69,6 +83,14 @@ class EditOut(BaseModel):
     old_text: str | None = None
     new_text: str | None = None
     edited_at: datetime | None = Field(None, description="ISO 8601 datetime of the edit")
+    # The words of the version before / after were not saved because the Text switch was off at that time (old_text / new_text are then None).
+    old_text_withheld: bool = False
+    new_text_withheld: bool = False
+    # This edit replaced, added or removed the file; old_file / new_file say what the message carried before and after (None = no file).
+    # Both None on an archive without file tracking: the page then falls back to the message's current file kind.
+    file_changed: bool = False
+    old_file: EditFileOut | None = None
+    new_file: EditFileOut | None = None
 
     model_config = {"from_attributes": True}
 
@@ -126,6 +148,8 @@ class MessageOut(BaseModel):
     chat: ChatSummary | None = Field(None, description="Omitted on per-chat endpoints where it would be redundant")
     sender: SenderOut | None = None
     text: str | None = None
+    # The message had words that were not saved because the Text switch (Settings -> Files) was off; False for a message that never had any.
+    text_withheld: bool = False
     date: datetime | None = Field(..., description="ISO 8601 send timestamp.")
     archived_at: datetime | None = Field(..., description="ISO 8601 timestamp when the app first stored this message")
     is_edited: bool = False

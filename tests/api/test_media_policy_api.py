@@ -11,7 +11,7 @@ from tests.api.test_backfill_cooldown_api import START, on_archive, spawned, sta
 from tests.helpers import auth
 
 POLICY = "/api/media/policy"
-ALL_ON = {"photo": True, "video": True, "voice": True, "audio": True, "document": True}
+ALL_ON = {"photo": True, "video": True, "voice": True, "audio": True, "document": True, "text": True}
 
 
 def seed(name, kinds):

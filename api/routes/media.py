@@ -6,6 +6,7 @@ Downloaded media, for the CALLING account only.
     POST /api/media/give-up - skip dismissed files for good
     POST /api/media/dismiss - stop counting refused/failed files as a problem (Settings -> Files, "Dismiss")
     POST /api/media/stop   - take the files that are waiting out of the queue (Settings -> Files, "Stop saving")
+    GET  /api/media/history/{id}/file - the file an earlier version of an edited message carried
     GET  /api/media/policy - which file types are stored (Settings -> Files)
     PUT  /api/media/policy - change that
     GET  /api/media/usage  - what the stored files take and how many wait / were refused (Settings -> Files)
@@ -23,7 +24,8 @@ What it does NOT do:
     Nothing is deleted or overwritten; the message text is not involved at all.
 
 The file-type policy:
-    One account-wide choice - photo, video, voice, audio, document, each on or off - applies to the live archiver and to every backfill alike.
+    One account-wide choice - photo, video, voice, audio, document and the message text, each on or off - applies to the live archiver and to every backfill alike.
+    With Text off a message is still recorded (sender, time, chat, files) but without its words (messages.text_withheld); that only affects new messages.
     A type that is off is still RECORDED (the chat view says "Photo") but never downloaded;
     saving applies at once to files already waiting ('pending' <-> 'skipped', db.queries.save_media_policy).
     Files already stored are never deleted by switching a type off.
@@ -171,14 +173,16 @@ def stop_media(conn: Connection = Depends(get_archive_write_connection)):
 
 
 class MediaPolicyIn(BaseModel):
-    """Which file types to store.
-    Exactly these five switches, so the body can never grow."""
+    """Which file types to store, and whether to keep the message text.
+    Exactly these six switches, so the body can never grow.
+    `text` defaults to on so a client that only knows the five file switches keeps working."""
 
     photo: bool
     video: bool
     voice: bool
     audio: bool
     document: bool
+    text: bool = True
 
 
 class MediaPolicyOut(MediaPolicyIn):
@@ -192,6 +196,15 @@ def _needs_policy_table() -> Iterator[None]:
     """Turn "the table does not exist" (an archive not migrated yet) into a 409 the page can explain, like the retention card does."""
     try:
         yield
+    except LookupError as exc:
+        # The Text switch needs migration i6d0f4b8c137 (db.queries.save_media_policy()).
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "Your archive database needs updating before the Text switch can be turned off. Run `python scripts/migrate_archives.py` - see RUNBOOK.md.",
+                "reason": "archive_outdated",
+            },
+        ) from exc
     except ProgrammingError as exc:
         if not db.is_undefined_table_error(exc):
             raise
@@ -220,9 +233,9 @@ def put_media_policy(body: MediaPolicyIn, conn: Connection = Depends(get_archive
     Takes effect for new files at once;
     the files already waiting are re-sorted in the same transaction (see the module docstring), and the counts say how many that was.
     """
-    enabled = [kind for kind, on in body.model_dump().items() if on]
+    enabled = [kind for kind, on in body.model_dump(exclude={"text"}).items() if on]
     with _needs_policy_table():
-        changed = db.queries.save_media_policy(conn, enabled)
+        changed = db.queries.save_media_policy(conn, enabled, text=body.text)
     return {**body.model_dump(), **changed}
 
 
@@ -261,15 +274,32 @@ def get_media_file(
     404 `media_not_stored` for every case with nothing to send."""
     if not 0 < message_id < 2**63:
         raise HTTPException(status_code=422, detail={"message": "Invalid message id.", "reason": "invalid_id"})
-    record = read_queries.get_media_file_record(conn, message_id)
-    path = resolve_media_file(current["user_id"], record["file_path"]) if record and record["status"] == "stored" else None
+    return _serve_record(read_queries.get_media_file_record(conn, message_id), current["user_id"], f"televault-{message_id}")
+
+
+@router.get("/history/{history_id}/file")
+def get_media_history_file(
+    history_id: int,
+    conn: Connection = Depends(get_archive_connection),
+    current: DecodedAccessToken = Depends(get_current_user),
+):
+    """The file an EARLIER version of an edited message carried (kept in message_media_history), served exactly like the current one.
+    404 `media_not_stored` when there is nothing to send."""
+    if not 0 < history_id < 2**63:
+        raise HTTPException(status_code=422, detail={"message": "Invalid id.", "reason": "invalid_id"})
+    return _serve_record(read_queries.get_media_history_record(conn, history_id), current["user_id"], f"televault-edit-{history_id}")
+
+
+def _serve_record(record: dict | None, user_id: int, fallback_name: str):
+    """Send the stored file a media row (current or history) describes, or answer 404 `media_not_stored`; the safety rules are in the module docstring."""
+    path = resolve_media_file(user_id, record["file_path"]) if record and record["status"] == "stored" else None
     if record is None or path is None:
         raise HTTPException(status_code=404, detail={"message": "This message has no stored file.", "reason": "media_not_stored"})
     # The name is cleaned again here: it is stored cleaned, but the header must stay safe even if a row was written some other way.
     name = clean_file_name(record["file_name"])
     content_type, extension, inline = sniff_media_type(path, record["kind"], mime_type=record["mime_type"], file_name=name)
     disposition = "inline" if inline else "attachment"
-    name = name or f"televault-{message_id}.{extension}"
+    name = name or f"{fallback_name}.{extension}"
     return FileResponse(
         path,
         media_type=content_type,
