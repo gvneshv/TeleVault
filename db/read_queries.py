@@ -27,6 +27,7 @@ from sqlalchemy.exc import ProgrammingError
 from db.connection import is_undefined_table_error
 from db.queries import (
     _message_media_ready,
+    edit_tracking_ready,
     media_has_dismissed,
     media_has_file_name,
     media_has_given_up,
@@ -105,6 +106,8 @@ def _shape_message_row(row: dict[str, Any], has_chat_columns: bool) -> dict[str,
         "chat": chat,
         "sender": sender,
         "text": row["text"],
+        # The message had words that were not saved because the Text switch was off (Settings -> Files); False when it never had any.
+        "text_withheld": bool(row.get("text_withheld")),
         "date": row["date"],
         "archived_at": row["archived_at"],
         "is_edited": row["is_edited"],
@@ -551,9 +554,15 @@ def _media_name_column(conn: Connection) -> str:
     return "(SELECT mm.file_name FROM message_media mm WHERE mm.message_id = m.id)"
 
 
+def _text_withheld_column(conn: Connection) -> str:
+    """Whether the message had words that were not saved (the Text switch was off); FALSE on an archive without migration i6d0f4b8c137."""
+    return "m.text_withheld" if edit_tracking_ready(conn) else "FALSE"
+
+
 def _media_columns(conn: Connection) -> str:
-    """The four media columns every message list selects, as one SQL fragment (fixed strings only)."""
+    """The media columns every message list selects, plus text_withheld (it travels with them), as one SQL fragment (fixed strings only)."""
     return (
+        f"{_text_withheld_column(conn)} AS text_withheld, "
         f"{_media_kind_column(conn)} AS media_kind, "
         f"{_media_status_column(conn)} AS media_status, "
         f"{_media_size_column(conn)} AS media_size, "
@@ -1016,16 +1025,20 @@ def get_message_detail(
     result = _shape_message_row(dict(row), has_chat_columns=True)
 
     # Edit history - oldest first so the UI can render a timeline
+    tracking = edit_tracking_ready(conn)
+    flags = "old_text_withheld, new_text_withheld, file_changed" if tracking else "FALSE AS old_text_withheld, FALSE AS new_text_withheld, FALSE AS file_changed"
     edits_cursor = conn.execute(
-        sql_text("""
-            SELECT id, old_text, new_text, edited_at
+        sql_text(f"""
+            SELECT id, old_text, new_text, edited_at, {flags}
             FROM message_edits
             WHERE message_id = :message_id
-            ORDER BY edited_at ASC
+            ORDER BY edited_at ASC, id ASC
             """),
         {"message_id": message_id},
     )
     result["edits"] = _rows_to_dicts(edits_cursor)
+    if tracking:
+        _attach_edit_files(conn, message_id, result["edits"])
 
     # Deletion record with actor inference
     del_row = (
@@ -1044,6 +1057,60 @@ def get_message_detail(
     result["deletion"] = dict(del_row) if del_row else None
 
     return result
+
+
+def _attach_edit_files(conn: Connection, message_id: int, edits: list[dict[str, Any]]) -> None:
+    """
+    Give every edit `old_file` and `new_file`: the file the message carried before and after it (None = no file),
+    as {"kind", "status", "size_bytes", "name", "history_id"};
+    `history_id` is set for a kept earlier file (served by /api/media/history/{id}/file), None for the message's current file (served as usual).
+
+    The file only changes at edits with `file_changed`, and the file BEFORE such an edit is its message_media_history row (none when there was no file).
+    So the state after edit i is the "before" state of the next file-changing edit, or the live row when there is none;
+    the state before edit i is the state after edit i-1 (and for the first edit, its own history row when it changed the file).
+    """
+    def ref(row: Any, history: bool) -> dict[str, Any] | None:
+        if row is None:
+            return None
+        return {"kind": row["kind"], "status": row["status"], "size_bytes": row["size_bytes"], "name": row["file_name"], "history_id": row["id"] if history else None}
+
+    name_sql = "file_name" if media_has_file_name(conn) else "CAST(NULL AS TEXT) AS file_name"
+    history = {
+        row["edit_id"]: row
+        for row in conn.execute(
+            sql_text(f"SELECT id, edit_id, kind, status, size_bytes, {name_sql} FROM message_media_history WHERE message_id = :id"), {"id": message_id}
+        ).mappings()
+    }
+    live = (
+        conn.execute(
+            sql_text(f"SELECT id, kind, status, size_bytes, {name_sql} FROM message_media WHERE message_id = :id"), {"id": message_id}
+        ).mappings().first()
+        if _message_media_ready(conn)
+        else None
+    )
+    live_ref = ref(live, False)
+    after: list[dict[str, Any] | None] = [live_ref] * len(edits)
+    next_before = live_ref
+    for i in range(len(edits) - 1, -1, -1):
+        after[i] = next_before
+        if edits[i]["file_changed"]:
+            next_before = ref(history.get(edits[i]["id"]), True)
+    for i, edit in enumerate(edits):
+        edit["new_file"] = after[i]
+        edit["old_file"] = after[i - 1] if i > 0 else (ref(history.get(edit["id"]), True) if edit["file_changed"] else after[0])
+
+
+def get_media_history_record(conn: Connection, history_id: int) -> dict[str, Any] | None:
+    """The kept file of an earlier version (kind, status, file_path, mime_type, file_name) or None.
+    Like get_media_file_record()."""
+    if not edit_tracking_ready(conn):
+        return None
+    name_column = "file_name" if media_has_file_name(conn) else "CAST(NULL AS TEXT) AS file_name"
+    row = conn.execute(
+        sql_text(f"SELECT kind, status, file_path, mime_type, {name_column} FROM message_media_history WHERE id = :id"), {"id": history_id}
+    ).mappings().first()
+    conn.rollback()
+    return dict(row) if row else None
 
 
 # ---------------------------------------------------------------------------
@@ -1177,8 +1244,16 @@ def get_media_usage(conn: Connection) -> dict[str, Any]:
             dismissed += int(hidden)
             if status == "stored":
                 stored_bytes = int(size)
+    stored_files = counts["stored"]
+    if edit_tracking_ready(conn):
+        # Files kept for earlier versions of edited messages are stored files too (they use the disk and count toward the limit).
+        kept_files, kept_bytes = conn.execute(
+            sql_text("SELECT COUNT(*), COALESCE(SUM(size_bytes), 0) FROM message_media_history WHERE status = 'stored'")
+        ).one()
+        stored_files += int(kept_files)
+        stored_bytes += int(kept_bytes)
     conn.rollback()
-    return {"stored_files": counts["stored"], "stored_bytes": stored_bytes, "counts": counts, "dismissed": dismissed, "given_up": given_up}
+    return {"stored_files": stored_files, "stored_bytes": stored_bytes, "counts": counts, "dismissed": dismissed, "given_up": given_up}
 
 
 def list_dismissed_media(conn: Connection, limit: int) -> dict[str, Any]:

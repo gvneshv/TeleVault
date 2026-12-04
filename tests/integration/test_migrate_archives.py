@@ -30,6 +30,9 @@ def make_old_archive(user_id: int) -> str:
     engine = sa.create_engine(db.server_database_url(name), poolclass=NullPool)
     with engine.begin() as conn:
         # Every table added by a revision AFTER PREVIOUS_REVISION must go too, or re-running those migrations would find them already there.
+        conn.execute(sa.text("DROP TABLE message_media_history"))  # the files of earlier versions of edited messages (before message_media: it references the edits)
+        conn.execute(sa.text("ALTER TABLE message_edits DROP COLUMN old_text_withheld, DROP COLUMN new_text_withheld, DROP COLUMN file_changed"))  # edit tracking
+        conn.execute(sa.text("ALTER TABLE messages DROP COLUMN text_withheld"))  # the Text switch
         conn.execute(sa.text("DROP TABLE media_skipped_kinds"))  # the file-type choice (media backfill modes)
         conn.execute(sa.text("ALTER TABLE chats DROP COLUMN media_walked_id"))  # how far a walk that looked at files has covered the chat
         conn.execute(sa.text("DROP TABLE message_media"))  # the media records (media archiving)

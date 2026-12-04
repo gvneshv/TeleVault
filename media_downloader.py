@@ -214,6 +214,9 @@ def _sweep_orphans(user_id: int) -> int:
     """Blocking: collect the ids of rows with a stored file and delete every other file of the account's media folder (utils.media_files.sweep_orphans)."""
     with db.get_connection() as conn:
         keep = {row[0] for row in conn.execute(sa_text("SELECT id FROM message_media WHERE file_path IS NOT NULL"))}
+        if db.queries.edit_tracking_ready(conn):
+            # The files kept for earlier versions of edited messages are named by the id their row had (message_media_history.id).
+            keep |= {row[0] for row in conn.execute(sa_text("SELECT id FROM message_media_history WHERE file_path IS NOT NULL"))}
     return sweep_orphans(user_id, keep)
 
 

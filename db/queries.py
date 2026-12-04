@@ -151,6 +151,31 @@ def media_has_given_up(conn: Connection) -> bool:
     return present
 
 
+# Migration i6d0f4b8c137 brought the Text switch, messages.text_withheld, message_media.tg_media_id and message_media_history together,
+# so one probe (for the history table) answers for all of them.
+_archives_with_edit_tracking: set[str] = set()
+
+
+def edit_tracking_ready(conn: Connection) -> bool:
+    """True when this archive has the Text switch and file-aware edit tracking (migration i6d0f4b8c137).
+    Quiet when it has not (edits then track text only and the Text switch cannot be turned off); once seen, never probed again for that database."""
+    name = conn.engine.url.database or ""
+    if name in _archives_with_edit_tracking:
+        return True
+    present = bool(conn.execute(sql_text("SELECT to_regclass('public.message_media_history') IS NOT NULL")).scalar())
+    if present:
+        _archives_with_edit_tracking.add(name)
+    return present
+
+
+def text_is_off(conn: Connection) -> bool:
+    """True when the owner switched the Text switch off (Settings -> Files): new messages are then recorded without their words.
+    Always False on an archive without the policy or without migration i6d0f4b8c137."""
+    if not (media_policy_ready(conn) and edit_tracking_ready(conn)):
+        return False
+    return bool(conn.execute(sql_text("SELECT EXISTS (SELECT 1 FROM media_skipped_kinds WHERE kind = 'text')")).scalar())
+
+
 # The file-type policy (media_skipped_kinds), the 'skipped' media status and chats.media_walked_id all arrived in ONE migration (e2b7c4d9a613),
 # so one probe on the policy table answers for all three.
 # Probed like the tables above: quiet, positive answers cached per database.
@@ -1016,6 +1041,9 @@ def next_pending_media(conn: Connection) -> dict[str, Any] | None:
 def stored_media_bytes(conn: Connection) -> int:
     """Bytes of every file this account has stored so far - what the per-account disk limit is measured against."""
     total = conn.execute(sql_text("SELECT COALESCE(SUM(size_bytes), 0) FROM message_media WHERE status = 'stored'")).scalar()
+    if edit_tracking_ready(conn):
+        # The files kept for earlier versions of edited messages take disk too.
+        total = int(total or 0) + int(conn.execute(sql_text("SELECT COALESCE(SUM(size_bytes), 0) FROM message_media_history WHERE status = 'stored'")).scalar() or 0)
     conn.rollback()
     return int(total or 0)
 
@@ -1066,6 +1094,7 @@ def add_missing_media_row(
     size_bytes: int | None,
     commit: bool = True,
     skip: bool = False,
+    media_tg_id: int | None = None,
 ) -> bool:
     """
     Give an ALREADY archived message its message_media row when it has none, and say whether a row was added (or a 'skipped' one queued, see below).
@@ -1086,11 +1115,12 @@ def add_missing_media_row(
     if not _message_media_ready(conn):
         conn.rollback()
         return False
+    fingerprint = edit_tracking_ready(conn)
     try:
         added = conn.execute(
             sql_text(
-                "INSERT INTO message_media (message_id, kind, size_bytes, status) "
-                f"SELECT id, :kind, :size_bytes, {_initial_media_status_sql(conn)} FROM messages "
+                f"INSERT INTO message_media (message_id, kind, size_bytes, status{', tg_media_id' if fingerprint else ''}) "
+                f"SELECT id, :kind, :size_bytes, {_initial_media_status_sql(conn)}{', :tg_media_id' if fingerprint else ''} FROM messages "
                 "WHERE tg_message_id = :tg_message_id AND chat_id = :chat_id "
                 # A file a "text only" run set aside is exactly what a later "files" run is for:
                 # queue it, unless this run is itself text-only or the owner has switched the kind off.
@@ -1104,6 +1134,7 @@ def add_missing_media_row(
                 "skip": skip,
                 "tg_message_id": tg_message_id,
                 "chat_id": resolve_chat_id(conn, chat_id),
+                **({"tg_media_id": media_tg_id} if fingerprint else {}),
             },
         ).rowcount
         if commit:
@@ -1115,6 +1146,8 @@ def add_missing_media_row(
 
 
 MEDIA_KINDS = ("photo", "video", "voice", "audio", "document")
+# What the Settings -> Files switches cover: the file kinds plus the message text ("text" is not a file kind and never appears in message_media).
+POLICY_KINDS = MEDIA_KINDS + ("text",)
 
 
 def get_media_policy(conn: Connection) -> dict[str, bool]:
@@ -1125,10 +1158,10 @@ def get_media_policy(conn: Connection) -> dict[str, bool]:
     Raises ProgrammingError (undefined table) on an archive that predates the migration; the route turns that into 409 `archive_outdated`.
     """
     off = {row[0] for row in conn.execute(sql_text("SELECT kind FROM media_skipped_kinds"))}
-    return {kind: kind not in off for kind in MEDIA_KINDS}
+    return {kind: kind not in off for kind in POLICY_KINDS}
 
 
-def save_media_policy(conn: Connection, enabled: Sequence[str]) -> dict[str, int]:
+def save_media_policy(conn: Connection, enabled: Sequence[str], *, text: bool = True) -> dict[str, int]:
     """
     Store which file types to keep (`enabled`; every other kind is switched off) and bring the download queue in line AT ONCE, in one transaction:
 
@@ -1138,18 +1171,28 @@ def save_media_policy(conn: Connection, enabled: Sequence[str]) -> dict[str, int
     Files already 'stored' are never touched: switching a type off stops NEW downloads, it does not delete anything.
 
     Returns {"skipped": n, "queued": m}: how many waiting files each change affected.
+    `text` is the Text switch (Settings -> Files): False means new messages are recorded without their words (insert_message()); it is not a file kind,
+    so it is a separate argument and callers that only know file kinds keep the text on.
+    It only affects NEW messages: words already stored stay, and words that were withheld cannot be brought back by switching it on again.
+
     Raises ValueError for an unknown kind.
     Raises ProgrammingError on an archive that predates the migration (see get_media_policy()).
+    Raises LookupError when `text` is False on an archive that lacks migration i6d0f4b8c137 (the route answers 409 "archive_outdated").
     """
     wanted = tuple(dict.fromkeys(enabled))
     unknown = [kind for kind in wanted if kind not in MEDIA_KINDS]
     if unknown:
         raise ValueError(f"Unknown file type {unknown!r}; allowed: {MEDIA_KINDS!r}")
     off = [kind for kind in MEDIA_KINDS if kind not in wanted]
+    text_off = not text
+    if text_off and not edit_tracking_ready(conn):
+        conn.rollback()
+        raise LookupError("the Text switch needs migration i6d0f4b8c137")
     try:
         conn.execute(sql_text("DELETE FROM media_skipped_kinds"))
-        if off:
-            conn.execute(sql_text("INSERT INTO media_skipped_kinds (kind) SELECT unnest(CAST(:off AS text[]))"), {"off": off})
+        stored_off = off + (["text"] if text_off else [])
+        if stored_off:
+            conn.execute(sql_text("INSERT INTO media_skipped_kinds (kind) SELECT unnest(CAST(:off AS text[]))"), {"off": stored_off})
         skipped = conn.execute(
             sql_text("UPDATE message_media SET status = 'skipped' WHERE status = 'pending' AND kind = ANY(:off)"), {"off": off}
         ).rowcount
@@ -1825,9 +1868,18 @@ def insert_message(
     media_kind: str | None = None,
     media_size: int | None = None,
     media_skip: bool = False,
+    media_tg_id: int | None = None,
+    service: bool = False,
 ) -> int | None:
     """
     Store a new incoming or outgoing message.
+
+    When the owner switched the Text switch off (Settings -> Files, text_is_off()) the words are NOT stored:
+    `text` becomes NULL and messages.text_withheld is set, so the chat view can say "text not saved".
+    Everything else - sender, time, chat, the file placeholder - is recorded as usual.
+    `service=True` marks `text` as a label TeleVault made itself (a call record such as "[Missed call]"),
+    which is data about the message, not what anybody wrote: it is always kept.
+    `media_tg_id` is Telegram's id of the file (stored as the fingerprint edit tracking compares).
 
     `text` may be None: a media-only message (a photo with no caption) is archived with text NULL.
     When `media_kind` is given (one of handlers.media_filter.KINDS) a message_media row with status 'pending' is written in the SAME transaction as the message,
@@ -1853,6 +1905,11 @@ def insert_message(
 
     local_date = _localise(date)
     local_archived_at = _now()
+
+    tracking = edit_tracking_ready(conn)
+    withheld = bool(tracking and text and not service and text_is_off(conn))
+    if withheld:
+        text = None
 
     try:
         # Defensive FK upserts - ensure parent rows exist within this same transaction before the messages INSERT runs its FK check.
@@ -1897,8 +1954,8 @@ def insert_message(
         # so .first() below is None - giving exactly the same "already existed" signal the old rowcount check gave, just via a different mechanism.
         cursor = conn.execute(
             sql_text(
-                "INSERT INTO messages (tg_message_id, chat_id, sender_id, text, date, is_edited, archived_at) "
-                "VALUES (:tg_message_id, :chat_id, :sender_id, :text, :date, :is_edited, :archived_at) "
+                f"INSERT INTO messages (tg_message_id, chat_id, sender_id, text, date, is_edited, archived_at{', text_withheld' if tracking else ''}) "
+                f"VALUES (:tg_message_id, :chat_id, :sender_id, :text, :date, :is_edited, :archived_at{', :text_withheld' if tracking else ''}) "
                 "ON CONFLICT (tg_message_id, chat_id) DO NOTHING "
                 "RETURNING id"
             ),
@@ -1910,17 +1967,21 @@ def insert_message(
                 "date": local_date,
                 "is_edited": is_edited,
                 "archived_at": local_archived_at,
+                **({"text_withheld": withheld} if tracking else {}),
             },
         )
         row = cursor.first()
         if row is not None and media_kind is not None and _message_media_ready(conn):
             conn.execute(
                 sql_text(
-                    "INSERT INTO message_media (message_id, kind, size_bytes, status) "
-                    f"VALUES (:message_id, :kind, :size_bytes, {_initial_media_status_sql(conn)}) "
+                    f"INSERT INTO message_media (message_id, kind, size_bytes, status{', tg_media_id' if tracking else ''}) "
+                    f"VALUES (:message_id, :kind, :size_bytes, {_initial_media_status_sql(conn)}{', :tg_media_id' if tracking else ''}) "
                     "ON CONFLICT (message_id) DO NOTHING"
                 ),
-                {"message_id": row[0], "kind": media_kind, "size_bytes": media_size, "skip": media_skip},
+                {
+                    "message_id": row[0], "kind": media_kind, "size_bytes": media_size, "skip": media_skip,
+                    **({"tg_media_id": media_tg_id} if tracking else {}),
+                },
             )
         if commit:
             _commit(conn)
@@ -2054,14 +2115,34 @@ def record_edit(
     chat_id: int,
     new_text: str | None,
     edited_at: datetime | None = None,
+    *,
+    track_media: bool = False,
+    media_kind: str | None = None,
+    media_size: int | None = None,
+    media_tg_id: int | None = None,
 ) -> bool:
     """
-    Handle an edited message:
-      1. Fetch the current text from messages (becomes old_text in the log).
-      2. Insert a row into message_edits with old and new text.
-      3. Update messages with the new text and mark is_edited = true.
+    Handle an edited message: record the change as one version step and update the live row.
 
-    Steps 2 and 3 are committed atomically.
+    A version is the words AND the file. An edit is recorded when either changed:
+      * words - the old text (what messages holds) differs from `new_text`;
+      * file  - only with `track_media=True` (the live handler): the message now carries a different file, a file where there was none, or none where there was one.
+        "Different" means another kind, or (when both sides have Telegram's file id) another id;
+        a file archived before ids were kept is never called replaced by an edit that keeps its kind.
+    Steps, committed atomically:
+      1. a message_edits row with the before/after words;
+      2. when the file changed: the old message_media row is moved to message_media_history
+         (same id, so its stored file keeps its name and stays viewable from the edit history),
+         and a new message_media row is written for the new file under the CURRENT file-type switches -
+         so a type that is off is recorded as 'skipped' ("not saved because of the settings"), exactly as a new message would be;
+      3. messages gets the new words and is marked edited.
+
+    The Text switch applies here too: while it is off the new words are not stored (NULL, new_text_withheld).
+    A message whose own words were withheld cannot be compared with the new ones, so a pure text change to it is NOT recorded
+    (Telegram fires the same event for link previews, and without the old words the two cannot be told apart); a file change or removed text still is.
+    When the words did not change they are left exactly as stored, whatever the switch says now.
+
+    On an archive without migration i6d0f4b8c137 only words are tracked, as before. `media_*` describe the message AFTER the edit (None = no file).
 
     Returns True on success, False if the message wasn't found in the DB.
     """
@@ -2077,36 +2158,85 @@ def record_edit(
 
     old_text = row["text"]
     internal_id = row["id"]
+    tracking = edit_tracking_ready(conn)
+    old_withheld = bool(tracking and row.get("text_withheld"))
+    text_off = tracking and text_is_off(conn)
 
-    # Telegram fires MessageEdited for non-text changes too: link preview
-    # generation, inline keyboard updates, view count changes, etc.
-    # If the text is identical, there's nothing useful to record.
-    if old_text == new_text:
+    # Telegram fires MessageEdited for non-text changes too: link preview generation, inline keyboard updates, view counts, etc.
+    # A text that is identical is nothing to record - unless the file changed.
+    text_changed = (not new_text) if old_withheld else (old_text != new_text)
+
+    current_media = None
+    file_changed = False
+    if track_media and tracking and _message_media_ready(conn):
+        current_media = conn.execute(
+            sql_text("SELECT id, kind, tg_media_id FROM message_media WHERE message_id = :id"), {"id": internal_id}
+        ).mappings().first()
+        if current_media is None or media_kind is None:
+            file_changed = (current_media is None) != (media_kind is None)
+        else:
+            file_changed = current_media["kind"] != media_kind or (
+                current_media["tg_media_id"] is not None and media_tg_id is not None and current_media["tg_media_id"] != media_tg_id
+            )
+
+    if not text_changed and not file_changed:
         logger.debug(
             f"Edit event for message {tg_message_id} in chat {chat_id} - "
-            f"text unchanged (likely link preview or markup update). Skipping."
+            f"nothing we track changed (likely link preview or markup update). Skipping."
         )
+        if current_media is not None and current_media["tg_media_id"] is None and media_tg_id is not None and media_kind == current_media["kind"]:
+            # Learn the fingerprint of a file archived before ids were kept, so a LATER replacement can be told.
+            try:
+                conn.execute(sql_text("UPDATE message_media SET tg_media_id = :t WHERE id = :id"), {"t": media_tg_id, "id": current_media["id"]})
+                _commit(conn)
+            except Exception:
+                conn.rollback()
+                raise
         return True
 
+    if text_changed:
+        kept_text, kept_withheld = (None, bool(new_text)) if text_off else (new_text, False)
+    else:
+        kept_text, kept_withheld = old_text, old_withheld
+
     try:
-        conn.execute(
-            sql_text(
-                "INSERT INTO message_edits (message_id, old_text, new_text, edited_at) "
-                "VALUES (:message_id, :old_text, :new_text, :edited_at)"
-            ),
-            {
-                "message_id": internal_id,
-                "old_text": old_text,
-                "new_text": new_text,
-                "edited_at": ts,
-            },
-        )
-        conn.execute(
-            sql_text(
-                "UPDATE messages SET text = :text, is_edited = :is_edited, edited_at = :edited_at WHERE id = :id"
-            ),
-            {"text": new_text, "is_edited": True, "edited_at": ts, "id": internal_id},
-        )
+        edit_columns = "message_id, old_text, new_text, edited_at"
+        edit_values = ":message_id, :old_text, :new_text, :edited_at"
+        edit_params: dict[str, Any] = {"message_id": internal_id, "old_text": old_text, "new_text": kept_text, "edited_at": ts}
+        if tracking:
+            edit_columns += ", old_text_withheld, new_text_withheld, file_changed"
+            edit_values += ", :old_withheld, :new_withheld, :file_changed"
+            edit_params |= {"old_withheld": old_withheld, "new_withheld": kept_withheld, "file_changed": file_changed}
+        edit_id = conn.execute(
+            sql_text(f"INSERT INTO message_edits ({edit_columns}) VALUES ({edit_values}) RETURNING id"), edit_params
+        ).scalar_one()
+
+        if file_changed:
+            if current_media is not None:
+                conn.execute(
+                    sql_text(
+                        "INSERT INTO message_media_history (id, message_id, edit_id, kind, status, mime_type, size_bytes, file_path, file_name) "
+                        f"SELECT id, message_id, :edit_id, kind, status, mime_type, size_bytes, file_path, {'file_name' if media_has_file_name(conn) else 'NULL'} "
+                        "FROM message_media WHERE id = :media_id"
+                    ),
+                    {"edit_id": edit_id, "media_id": current_media["id"]},
+                )
+                conn.execute(sql_text("DELETE FROM message_media WHERE id = :media_id"), {"media_id": current_media["id"]})
+            if media_kind is not None:
+                conn.execute(
+                    sql_text(
+                        "INSERT INTO message_media (message_id, kind, size_bytes, status, tg_media_id) "
+                        f"VALUES (:message_id, :kind, :size_bytes, {_initial_media_status_sql(conn)}, :tg_media_id)"
+                    ),
+                    {"message_id": internal_id, "kind": media_kind, "size_bytes": media_size, "skip": False, "tg_media_id": media_tg_id},
+                )
+
+        message_update = "UPDATE messages SET text = :text, is_edited = :is_edited, edited_at = :edited_at"
+        message_params: dict[str, Any] = {"text": kept_text, "is_edited": True, "edited_at": ts, "id": internal_id}
+        if tracking:
+            message_update += ", text_withheld = :withheld"
+            message_params["withheld"] = kept_withheld
+        conn.execute(sql_text(f"{message_update} WHERE id = :id"), message_params)
         _commit(conn)
     except Exception:
         conn.rollback()
@@ -2224,7 +2354,7 @@ def get_deletion_record(
 
 def _stored_media_paths(conn: Connection, where: str = "TRUE", params: dict[str, Any] | None = None) -> list[str]:
     """
-    The file_path of every STORED file among message_media rows joined to messages by `where` (SQL over `mm` = message_media, `m` = messages).
+    The file_path of every STORED file among message_media (and message_media_history, the files of earlier versions) rows joined to messages by `where` (SQL over `mm` = message_media, `m` = messages).
     Called BEFORE the messages are deleted, in the same transaction, because the rows go with them (ON DELETE CASCADE) and the paths with the rows.
     The caller removes the files only after its commit (utils.media_files.remove_media_files).
     [] on an archive without media records.
@@ -2235,7 +2365,15 @@ def _stored_media_paths(conn: Connection, where: str = "TRUE", params: dict[str,
         sql_text(f"SELECT mm.file_path FROM message_media mm JOIN messages m ON m.id = mm.message_id WHERE mm.file_path IS NOT NULL AND ({where})"),
         params or {},
     )
-    return [row[0] for row in rows]
+    paths = [row[0] for row in rows]
+    if edit_tracking_ready(conn):
+        # The files of earlier versions of edited messages go with their message too (their rows cascade away just the same).
+        history = conn.execute(
+            sql_text(f"SELECT h.file_path FROM message_media_history h JOIN messages m ON m.id = h.message_id WHERE h.file_path IS NOT NULL AND ({where})"),
+            params or {},
+        )
+        paths.extend(row[0] for row in history)
+    return paths
 
 
 def clear_all_data(conn: Connection) -> dict[str, Any]:

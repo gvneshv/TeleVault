@@ -24,7 +24,7 @@ from tests.helpers import T0
 
 REVISION = "e2b7c4d9a613"
 PREVIOUS_REVISION = "c8a4e1f7b265"
-ALL_ON = {"photo": True, "video": True, "voice": True, "audio": True, "document": True}
+ALL_ON = {"photo": True, "video": True, "voice": True, "audio": True, "document": True, "text": True}
 
 
 def message_with(conn, tg_id, kind):
@@ -48,7 +48,7 @@ class TestPolicy:
 
     def test_the_saved_choice_is_read_back(self, archive):
         q.save_media_policy(archive.conn, ["photo", "document"])
-        assert q.get_media_policy(archive.conn) == {"photo": True, "video": False, "voice": False, "audio": False, "document": True}
+        assert q.get_media_policy(archive.conn) == {"photo": True, "video": False, "voice": False, "audio": False, "document": True, "text": True}
 
     def test_saving_replaces_the_previous_choice(self, archive):
         q.save_media_policy(archive.conn, ["photo"])

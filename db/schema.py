@@ -178,6 +178,10 @@ messages = Table(
     Column("chat_id", BigInteger, ForeignKey("chats.chat_id"), nullable=False),
     Column("sender_id", BigInteger, ForeignKey("senders.sender_id")),
     Column("text", Text),
+    # True when the message HAD words that were not saved because the Text switch (Settings -> Files, media_skipped_kinds) was off.
+    # Lets the chat view say "text not saved" instead of showing an empty bubble.
+    # Never true for a message that had no text.
+    Column("text_withheld", Boolean, nullable=False, server_default=text("false")),
     Column("date", TIMESTAMP(timezone=True), nullable=False),
     Column("is_edited", Boolean, nullable=False, server_default=text("false")),
     Column("edited_at", TIMESTAMP(timezone=True)),
@@ -262,6 +266,9 @@ message_media = Table(
     # When the owner skipped this (dismissed) file for good: "Try again" never queues it.
     # NULL otherwise.
     Column("given_up_at", TIMESTAMP(timezone=True)),
+    # Telegram's own id of the photo/document: the fingerprint that tells a REPLACED file (an edit swapped the file) from the same file with an edited caption.
+    # NULL for files archived before the column existed and for kinds that have none.
+    Column("tg_media_id", BigInteger),
     Column("created_at", TIMESTAMP(timezone=True), server_default=func.now()),
     CheckConstraint("kind IN ('photo', 'video', 'voice', 'audio', 'document')", name="ck_message_media_kind"),
     CheckConstraint("file_name IS NULL OR char_length(file_name) BETWEEN 1 AND 255", name="ck_message_media_file_name"),
@@ -290,7 +297,47 @@ message_edits = Table(
     Column("old_text", Text),
     Column("new_text", Text),
     Column("edited_at", TIMESTAMP(timezone=True), server_default=func.now()),
+    # The words of the version before / after this edit were not saved because the Text switch was off at that time.
+    Column("old_text_withheld", Boolean, nullable=False, server_default=text("false")),
+    Column("new_text_withheld", Boolean, nullable=False, server_default=text("false")),
+    # This edit replaced, added or removed the message's file.
+    # The earlier file, if there was one, is the message_media_history row with this edit_id.
+    Column("file_changed", Boolean, nullable=False, server_default=text("false")),
     Index("idx_message_edits_message_id", "message_id"),
+)
+
+
+# ---------------------------------------------------------------------------
+# message_media_history
+# ---------------------------------------------------------------------------
+# The FILE of an earlier version of an edited message.
+# When an edit replaces a message's file (or removes it) the old message_media row is moved here under the SAME id,
+# so the stored file on disk (named by that id) keeps its name and is never copied; `edit_id` is the edit that replaced it.
+# The version after an edit shows the file of the NEXT history row of that message, or the live message_media row when there is none.
+# Status 'pending' here means the file was replaced before it was ever downloaded; it never will be.
+# Files here count toward the account's disk limit and are removed with their message (purge, clear, retention), like message_media's.
+message_media_history = Table(
+    "message_media_history",
+    metadata,
+    Column("id", BigInteger, primary_key=True, autoincrement=False),
+    Column("message_id", BigInteger, ForeignKey("messages.id", ondelete="CASCADE"), nullable=False),
+    Column("edit_id", BigInteger, ForeignKey("message_edits.id", ondelete="CASCADE"), nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("status", Text, nullable=False),
+    Column("mime_type", Text),
+    Column("size_bytes", BigInteger),
+    Column("file_path", Text),
+    Column("file_name", Text),
+    Column("created_at", TIMESTAMP(timezone=True), server_default=func.now()),
+    CheckConstraint("kind IN ('photo', 'video', 'voice', 'audio', 'document')", name="ck_message_media_history_kind"),
+    CheckConstraint(
+        "status IN ('pending', 'stored', 'too_large', 'disk_full', 'unavailable', 'failed', 'skipped')",
+        name="ck_message_media_history_status",
+    ),
+    CheckConstraint("size_bytes IS NULL OR size_bytes >= 0", name="ck_message_media_history_size"),
+    CheckConstraint("(status = 'stored') = (file_path IS NOT NULL)", name="ck_message_media_history_path"),
+    Index("idx_message_media_history_message_id", "message_id"),
+    Index("idx_message_media_history_edit_id", "edit_id"),
 )
 
 
@@ -468,11 +515,12 @@ archive_owner = Table(
 # (the default for every archive, including one that never opened the card).
 # A setting, not archived content: kept when everything stored is cleared, like the blocklist.
 # Files of a switched-off kind are still RECORDED (message_media row, status 'skipped') so the chat view can show "Photo" - only the download is withheld.
+# The kind 'text' is the Text switch: a message is still recorded, only its words are not (messages.text_withheld).
 media_skipped_kinds = Table(
     "media_skipped_kinds",
     metadata,
     Column("kind", Text, primary_key=True),
-    CheckConstraint("kind IN ('photo', 'video', 'voice', 'audio', 'document')", name="ck_media_skipped_kinds_kind"),
+    CheckConstraint("kind IN ('photo', 'video', 'voice', 'audio', 'document', 'text')", name="ck_media_skipped_kinds_kind"),
 )
 
 
