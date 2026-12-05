@@ -52,6 +52,7 @@ class AccountContext:
     archive_db_name: str     # the account's own archive database (users.archive_db_ref)
     archive_login: db.ArchiveLogin | None = field(default=None, repr=False)  # that archive's own Postgres role (secret password, hence repr=False);
                                                                              # None = the server's login (archive not secured yet)
+    session_encrypted: str = field(default="", repr=False)  # the session as stored, to say WHICH session Telegram rejected (record_session_ended)
 
 
 def load_account_context(user_id: int) -> AccountContext:
@@ -115,4 +116,22 @@ def load_account_context(user_id: int) -> AccountContext:
         session_string=session_string,
         archive_db_name=user["archive_db_ref"],
         archive_login=archive_login,
+        session_encrypted=user["telegram_session_string"],
     )
+
+
+def record_session_ended(account: AccountContext) -> None:
+    """
+    A worker's report that Telegram rejected the account's session, so the web UI can say so instead of showing "linked".
+
+    Best effort: the worker is stopping anyway, and failing to record this must not replace its real error with another one.
+    """
+    try:
+        control_db.init_control_db(settings.control_database_url)
+        try:
+            with control_db.get_connection() as conn:
+                control_db.queries.mark_telegram_session_ended(conn, account.user_id, account.session_encrypted)
+        finally:
+            control_db.close_db()
+    except Exception as exc:  # noqa: BLE001 - see the docstring
+        logger.warning("Could not record that the Telegram session ended (%s).", type(exc).__name__)

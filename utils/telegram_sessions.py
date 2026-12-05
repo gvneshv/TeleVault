@@ -46,6 +46,7 @@ from telethon.errors import (
 from telethon.sessions import StringSession
 from telethon.tl.functions.account import GetAuthorizationsRequest, ResetAuthorizationRequest
 from telethon.tl.functions.auth import ResetAuthorizationsRequest
+from telethon.tl.functions.updates import GetStateRequest
 
 from utils.telegram_client import client_options
 from utils.telethon_compat import disconnect_client
@@ -97,10 +98,30 @@ class TelegramDevice:
     region: str
 
 
+def is_dead_session_error(exc: BaseException) -> bool:
+    """Whether this exception is Telegram saying the stored session no longer works (as opposed to a network, rate-limit or server problem)."""
+    return isinstance(exc, _DEAD_SESSION_ERRORS)
+
+
+async def telegram_rejected_session(client: TelegramClient) -> bool:
+    """
+    For a connected client that reports it is not authorized: did Telegram really reject the session?
+
+    Telethon's is_user_authorized() answers False for ANY Telegram error, a server fault or a rate limit included, which is not enough to tell a person to link again.
+    So ask once more and look at the error itself.
+    Anything but a dead-session error, success included, is False.
+    """
+    try:
+        await _call(client, GetStateRequest())
+    except Exception as exc:  # noqa: BLE001 - only the kind of failure matters here; the caller has already decided to stop
+        return is_dead_session_error(exc)
+    return False
+
+
 def _translate(exc: BaseException) -> TelegramSessionError:
     """Map a Telethon/network exception to the error the API reports.
     Unknown exceptions are NOT mapped (they propagate as the 500 they are)."""
-    if isinstance(exc, _DEAD_SESSION_ERRORS):
+    if is_dead_session_error(exc):
         return TelegramSessionError(
             409,
             "Telegram no longer accepts TeleVault's saved session (it was ended elsewhere). Link your Telegram account again.",

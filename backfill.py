@@ -135,8 +135,9 @@ from handlers.helpers import get_chat_type, get_sender_fields, resolve_message_t
 from handlers.ingest_filter import is_self_destructing, matchable_text
 from handlers.media_filter import media_kind, media_size, media_tg_id
 from api.process_utils import is_archiver_running, is_backfill_running
-from utils.account import AccountContextError, load_account_context
+from utils.account import AccountContextError, load_account_context, record_session_ended
 from utils.telegram_client import client_options
+from utils.telegram_sessions import is_dead_session_error, telegram_rejected_session
 from utils.telethon_compat import disconnect_client, get_authenticated_user
 from utils.worker_paths import backfill_status_path, heartbeat_path
 
@@ -164,6 +165,9 @@ MAX_FLOOD_RETRIES = 5
 
 # A flood wait longer than this is not slept through - the run stops instead (see "Flood waits" in the module docstring).
 MAX_FLOOD_WAIT_SECONDS = 3600
+
+# Why a run failed, as a code the web UI translates: written to backfill_runs.error_message and to the status file's "reason".
+SESSION_ENDED = "telegram_session_ended"
 
 # This run's status file (utils/worker_paths.py) - set once in main(), once --user-id is known.
 _status_file: Path | None = None
@@ -661,13 +665,17 @@ async def run(
     # Non-interactive on purpose - see main.py's "Telethon client" step for why connect()+is_user_authorized() replaces client.start(phone=...),
     # and why the client is built inside the try.
     client: TelegramClient | None = None
+    session_ended = False  # True only when Telegram itself rejected the session, never for a network or local problem
     try:
         client = TelegramClient(StringSession(account.session_string), account.api_id, account.api_hash, **client_options())
         await client.connect()
         authorized = await client.is_user_authorized()
-    except Exception:
+        if not authorized:
+            session_ended = await telegram_rejected_session(client)
+    except Exception as exc:
         logger.exception("Could not connect to Telegram with this account's saved credentials.")
         authorized = False
+        session_ended = is_dead_session_error(exc)
 
     if not authorized or client is None:
         logger.error(
@@ -675,11 +683,15 @@ async def run(
             "Sign in to Telegram again in the web UI (Settings -> Telegram setup)."
         )
         # Leave an honest record instead of a "running" row/status that nothing will ever finish.
+        error_code = None
+        if session_ended:
+            record_session_ended(account)
+            error_code = status["reason"] = SESSION_ENDED
         status["state"] = "error"
         _write_status(status)
         run_conn.execute(
-            sql_text("UPDATE backfill_runs SET finished_at = CURRENT_TIMESTAMP, status = 'error' WHERE id = :run_id"),
-            {"run_id": run_id},
+            sql_text("UPDATE backfill_runs SET finished_at = CURRENT_TIMESTAMP, status = 'error', error_message = :error WHERE id = :run_id"),
+            {"error": error_code, "run_id": run_id},
         )
         run_conn.commit()
         run_conn.close()
@@ -727,6 +739,10 @@ async def run(
             "Telegram kept asking to slow down (last wait: %ds) while the chats were being looked up - stopping instead of waiting any longer. Try again later.",
             stop.seconds,
         )
+    except Exception as exc:
+        if not is_dead_session_error(exc):
+            raise
+        session_ended = True
 
     total_stored = 0
     total_skipped = 0
@@ -747,7 +763,7 @@ async def run(
             fetched_since_pause = False
         # Checked per chat, not only per message: after a Cancel the remaining chats must not each send one more request just to notice it
         # (backfill_chat() only looks at the flag once it has its first message).
-        if _cancelled:
+        if _cancelled or session_ended:
             break
 
         name = (
@@ -808,7 +824,12 @@ async def run(
                         flood_stopped = True
                         flood_wait_seconds = e.seconds
                         break
-            except Exception:
+            except Exception as exc:
+                if is_dead_session_error(exc):
+                    # Not this chat's problem: every further request would fail the same way.
+                    # Ends the run, see below.
+                    session_ended = True
+                    break
                 # One chat failing for a genuinely unexpected reason (permissions, a weird entity type, etc.) shouldn't stop the rest of the run.
                 logger.exception(
                     f"Failed to backfill '{name}' - skipping to the next chat."
@@ -828,6 +849,9 @@ async def run(
             status["chats_done"] += 1
             _write_status(status)
             continue
+
+        if session_ended:
+            break
 
         if flood_stopped:
             logger.error(
@@ -863,8 +887,13 @@ async def run(
         status["chats_done"] += 1
         _write_status(status)
 
+    if session_ended:
+        logger.error("Telegram ended this account's session during the backfill. Link your Telegram account again, then start it again.")
+        record_session_ended(account)
+        status["reason"] = SESSION_ENDED
+
     logger.info(
-        f"Backfill {'stopped early' if flood_stopped else 'complete'}: {total_stored} stored, {total_skipped} skipped overall"
+        f"Backfill {'stopped early' if flood_stopped or session_ended else 'complete'}: {total_stored} stored, {total_skipped} skipped overall"
         + (f", {total_blocked} chat(s) skipped because they are blocked." if total_blocked else ".")
     )
 
@@ -873,7 +902,7 @@ async def run(
         if _cancelled
         else (
             "error"
-            if flood_stopped or flood_gave_up or (total_stored == 0 and total_skipped == 0 and any_failures)
+            if session_ended or flood_stopped or flood_gave_up or (total_stored == 0 and total_skipped == 0 and any_failures)
             else "completed"
         )
     )
@@ -882,10 +911,11 @@ async def run(
     run_conn.execute(
         sql_text(
             "UPDATE backfill_runs SET finished_at = CURRENT_TIMESTAMP, status = :status, "
-            "messages_stored = :messages_stored, messages_skipped = :messages_skipped WHERE id = :run_id"
+            "messages_stored = :messages_stored, messages_skipped = :messages_skipped, error_message = :error WHERE id = :run_id"
         ),
         {
             "status": final_status,
+            "error": SESSION_ENDED if session_ended else None,
             "messages_stored": total_stored,
             "messages_skipped": total_skipped,
             "run_id": run_id,

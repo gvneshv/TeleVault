@@ -44,8 +44,9 @@ from config import settings
 from utils.logging_setup import setup_logging
 from handlers import on_message, on_delete, on_edit, on_read, on_outbox_read
 from api.process_utils import is_archiver_running, is_backfill_running
-from utils.account import AccountContextError, load_account_context
+from utils.account import AccountContextError, load_account_context, record_session_ended
 from utils.telegram_client import client_options
+from utils.telegram_sessions import is_dead_session_error, telegram_rejected_session
 from utils.telethon_compat import disconnect_client, get_authenticated_user, run_until_disconnected
 from utils.worker_paths import backfill_status_path, heartbeat_path
 
@@ -186,15 +187,21 @@ async def main(user_id: int) -> None:
     # The client is built INSIDE the try on purpose: StringSession() itself raises on a corrupted saved string,
     # and that deserves the same clean exit below, not a raw traceback.
     client: TelegramClient | None = None
+    session_ended = False  # True only when Telegram itself rejected the session, never for a network or local problem
     try:
         client = TelegramClient(StringSession(account.session_string), account.api_id, account.api_hash, **client_options())
         await client.connect()
         authorized = await client.is_user_authorized()
-    except Exception:
+        if not authorized:
+            session_ended = await telegram_rejected_session(client)
+    except Exception as exc:
         logger.exception("Could not connect to Telegram with this account's saved credentials.")
         authorized = False
+        session_ended = is_dead_session_error(exc)
 
     if not authorized or client is None:
+        if session_ended:
+            record_session_ended(account)
         logger.error(
             "This account's Telegram session is not valid (revoked, expired, corrupted, or the API credentials were rejected). "
             "Sign in to Telegram again in the web UI (Settings -> Telegram setup)."
@@ -265,6 +272,13 @@ async def main(user_id: int) -> None:
         # KeyboardInterrupt : Ctrl-C on all platforms.
         # CancelledError    : Python 3.14 changed asyncio shutdown - the main task is now cancelled rather than allowed to return cleanly, so CancelledError surfaces here instead.
         pass
+    except Exception as exc:
+        # Telethon raises here when Telegram rejects the session while the archiver is running.
+        # Record it and fall through to the normal shutdown; anything else is a real failure and propagates as before.
+        if not is_dead_session_error(exc):
+            raise
+        logger.error("Telegram ended this account's session while the archiver was running. Link your Telegram account again.")
+        record_session_ended(account)
 
     # ------------------------------------------------------------------ #
     # 6. Shutdown
