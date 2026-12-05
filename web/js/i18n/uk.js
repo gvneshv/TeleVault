@@ -135,6 +135,10 @@ export const uk = {
   "health.no": "Ні",
   "health.yes": "Так",
   "health.sessionExists": "Сесію Telegram знайдено",
+  "health.sessionEnded": "Сесію Telegram завершено",
+  "health.sessionEndedHelp":
+    "Telegram більше не приймає збережену сесію TeleVault, тому нові повідомлення не архівуються.",
+  "health.relink": "Підключити Telegram знову",
   "health.messageCount": "Заархівовано повідомлень",
   "health.unattached": "Базу даних вашого архіву ще не створено.",
   "health.unavailable":
@@ -252,6 +256,8 @@ export const uk = {
     "Посилання на вашу базу даних архіву неправильне, і це неможливо виправити повторною спробою. Негайно зверніться до адміністратора.",
   "error.telegramNotLinked":
     "Спершу підключіть свій обліковий запис Telegram (Налаштування → Налаштування Telegram).",
+  "error.telegramSessionEnded":
+    "Telegram завершив сесію TeleVault. Підключіть обліковий запис Telegram знову (Налаштування → Налаштування Telegram).",
   "error.notAdmin": "Ця дія потребує прав адміністратора.",
   "error.dbUnavailable":
     "База даних тимчасово недоступна. Спробуйте пізніше або зверніться до адміністратора.",
@@ -512,6 +518,10 @@ export const uk = {
   "tgSetup.qrCancel": "Назад",
   "tgSetup.qrExpired": "QR-код застарів або спроба не вдалася. Почніть знову.",
   "tgSetup.linkedBadge": "Підключено",
+  "tgSetup.endedBadge": "Сесію завершено",
+  "tgSetup.endedBody":
+    "Telegram більше не приймає збережену сесію TeleVault: її завершено в Telegram (Налаштування → Пристрої) або самим Telegram. Заархівовані повідомлення не постраждали. Щоб архівувати далі, підключіться знову.",
+  "tgSetup.relinkEndedButton": "Підключити знову",
   "tgSetup.linkedBody":
     "Ваш акаунт Telegram підключено для цієї сесії. Повторне підключення замінить збережену сесію на нову. Стару сесію не буде завершено автоматично (див. Налаштування → Пристрої Telegram).",
   "tgSetup.relinkButton": "Підключити інший акаунт",

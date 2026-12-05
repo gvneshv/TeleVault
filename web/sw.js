@@ -132,9 +132,11 @@
  * js/lib/media-view.js (keys for files of earlier versions, "replaced" status, stricter id key) and i18n/{en,uk}.js; no file added or removed.
  * v76 (chat opens where it should): ADDED js/lib/scroll-hold.js (keeps the view at the newest message / the anchor while photos finish loading),
  * changed js/views/chat-view.js.
+ * v77 (a Telegram session ended from Telegram is said out loud): changed js/views/{health,telegram-setup,backfill}.js, js/archiver-toggle.js,
+ * js/lib/errors.js and i18n/{en,uk}.js; no file added or removed.
  */
 
-const CACHE_NAME = "televault-shell-v76";
+const CACHE_NAME = "televault-shell-v77";
 const SHELL_FILES = [
   "/",
   "/index.html",

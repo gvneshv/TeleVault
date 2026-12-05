@@ -25,7 +25,7 @@
  * it only asks the API what's already been done (see loadTelegramStatus() below).
  *
  * STATE RESOLUTION:
- * on load, GET /telegram/status (has_credentials, has_session) decides which step the wizard opens on - see loadTelegramStatus() below - so a returning,
+ * on load, GET /telegram/status (has_credentials, has_session, session_ended) decides which step the wizard opens on - see loadTelegramStatus() below - so a returning,
  * already-linked account lands on the "Linked" state instead of being sent back through credentials/phone/code every visit.
  * GET /auth/me's UserOut deliberately excludes the telegram_* columns (see its own docstring),
  * so this dedicated status endpoint exists specifically to answer "how far did I get?" without exposing the encrypted values themselves -
@@ -75,7 +75,7 @@ function stopQrPolling() {
 }
 
 const setupState = {
-  // "loading" | "credentials" | "phone" | "code" | "qr" | "password" | "linked"
+  // "loading" | "credentials" | "phone" | "code" | "qr" | "password" | "linked" | "ended" (a saved session Telegram has rejected)
   // Starts on "loading" until GET /telegram/status resolves (see loadTelegramStatus) rather than guessing "credentials" up front -
   // a guess would flash-then-correct for anyone already linked.
   telegramStep: "loading",
@@ -305,6 +305,21 @@ function renderLinkedStep() {
   `;
 }
 
+/** The saved session is dead: no "Linked" badge, and the way forward is the ordinary linking flow (QR or phone; the credentials are still saved). */
+function renderEndedStep() {
+  const busy = setupState.telegramBusy ? "disabled" : "";
+  return `
+    <p class="settings-error" role="alert"><strong>${t("tgSetup.endedBadge")}.</strong> ${t("tgSetup.endedBody")}</p>
+    ${renderTelegramError()}
+    <div class="settings-actions">
+      <button type="button" id="settings-relink-ended" class="modal__btn modal__btn--primary" ${busy}>${t("tgSetup.relinkEndedButton")}</button>
+      <button type="button" id="settings-unlink" class="modal__btn modal__btn--danger" ${busy}>
+        ${setupState.telegramBusy ? t("tgSetup.unlinking") : t("tgSetup.unlinkButton")}
+      </button>
+    </div>
+  `;
+}
+
 function renderLoadingStep() {
   return `<p class="settings-help">${t("tgSetup.telegramStatusChecking")}</p>`;
 }
@@ -318,6 +333,7 @@ function renderTelegramCard() {
     qr: renderQrStep,
     password: renderPasswordStep,
     linked: renderLinkedStep,
+    ended: renderEndedStep,
   };
   const body = (
     stepRenderers[setupState.telegramStep] || renderCredentialsStep
@@ -511,6 +527,11 @@ function attachTelegramHandlers(root) {
         );
     });
 
+  // Not a "relink" in the setupState.relinking sense: there is no working link to cancel back to.
+  document
+    .getElementById("settings-relink-ended")
+    ?.addEventListener("click", () => goToTelegramStep(root, "phone"));
+
   document
     .getElementById("settings-unlink")
     ?.addEventListener("click", async () => {
@@ -611,11 +632,13 @@ async function loadTelegramStatus(root) {
       setupState.telegramStep = "credentials";
     } else {
       const status = await res.json();
-      setupState.telegramStep = status.has_session
-        ? "linked"
-        : status.has_credentials
-          ? "phone"
-          : "credentials";
+      setupState.telegramStep = status.session_ended
+        ? "ended"
+        : status.has_session
+          ? "linked"
+          : status.has_credentials
+            ? "phone"
+            : "credentials";
     }
   } catch {
     setupState.telegramStep = "credentials";

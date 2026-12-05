@@ -160,7 +160,14 @@ function renderTelethonStatus() {
 function renderQuickFinish(status) {
   const how = backfillViewState.quickFinish;
   if (!how || status.state === "running") return "";
-  return `<p class="backfill-quick-note" role="status">${escapeHtml(t(how === "error" ? "backfill.finishedQuickError" : "backfill.finishedQuick"))}</p>`;
+  // A known reason says what to do, which "see the log" does not.
+  const key =
+    how !== "error"
+      ? "backfill.finishedQuick"
+      : status.reason === "telegram_session_ended"
+        ? "error.telegramSessionEnded"
+        : "backfill.finishedQuickError";
+  return `<p class="backfill-quick-note" role="status">${escapeHtml(t(key))}</p>`;
 }
 
 /** "Messages checked: N · saved: M": moves while a chat is still being walked, even when every message in it is skipped.
@@ -232,7 +239,7 @@ function renderHistory(data) {
       (run) => `
     <tr>
       <td>${formatDateTime(parseUtc(run.started_at))}</td>
-      <td>${stateLabels[run.status] ?? run.status}</td>
+      <td>${stateLabels[run.status] ?? run.status}${run.error_message === "telegram_session_ended" ? ` - ${t("health.sessionEnded")}` : ""}</td>
       <td>${run.chats_done ?? 0}</td>
       <td>${run.messages_stored ?? 0}</td>
       <td>${run.messages_skipped ?? 0}</td>
@@ -606,7 +613,7 @@ async function renderRoot(root) {
       ${t("backfill.startButton")}
     </button>
     ${renderProgress(status)}
-    ${renderQuickFinish(status)}
+    <div id="backfill-quick-finish">${renderQuickFinish(status)}</div>
     <h2 class="stats-section-title backfill-history-title">${t("backfill.historyTitle")}</h2>
     <div id="backfill-history-root">${backfillViewState.historyHtml ?? t("common.loading")}</div>
     ${backfillViewState.modalOpen ? renderModal() : ""}
@@ -699,6 +706,12 @@ async function renderRoot(root) {
   const shouldFetchHistory =
     !backfillViewState.historyEverFetched || justFinished;
   backfillViewState.lastSeenState = status.state;
+  // The session can die after the progress bar was already up (the worker writes "running" before it signs in): say why it vanished.
+  if (justFinished && status.reason === "telegram_session_ended")
+    backfillViewState.quickFinish = status.state;
+  // The note's own rules ran above, after the page was drawn: draw it with their result instead of waiting for a render that may never come.
+  const note = document.getElementById("backfill-quick-finish");
+  if (note) note.innerHTML = renderQuickFinish(status);
 
   // History only changes when a run starts or finishes - re-fetching it on
   // every 3-second poll tick during an active run hit the DB for no reason

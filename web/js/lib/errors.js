@@ -19,6 +19,7 @@ const ERROR_REASON_KEYS = {
   archive_unavailable: "error.archiveUnavailable",
   archive_misconfigured: "error.archiveMisconfigured",
   telegram_not_linked: "error.telegramNotLinked",
+  telegram_session_ended: "error.telegramSessionEnded", // a saved session Telegram has rejected; also a backfill's failure reason
   not_admin: "error.notAdmin",
   db_unavailable: "error.dbUnavailable",
   control_db_unavailable: "error.dbUnavailable",

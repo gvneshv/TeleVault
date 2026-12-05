@@ -137,6 +137,10 @@ export const en = {
   "health.no": "No",
   "health.yes": "Yes",
   "health.sessionExists": "Telegram session found",
+  "health.sessionEnded": "Telegram session ended",
+  "health.sessionEndedHelp":
+    "Telegram no longer accepts TeleVault's saved session, so nothing new is being archived.",
+  "health.relink": "Link Telegram again",
   "health.messageCount": "Archived messages",
   "health.unattached": "Your archive database hasn't been created yet.",
   "health.unavailable":
@@ -253,6 +257,8 @@ export const en = {
     "Your archive database reference is misconfigured and cannot be fixed by retrying. Contact your administrator immediately.",
   "error.telegramNotLinked":
     "Link your Telegram account first (Settings → Telegram setup).",
+  "error.telegramSessionEnded":
+    "Telegram ended TeleVault's session. Link your Telegram account again (Settings → Telegram setup).",
   "error.notAdmin": "This action requires admin privileges.",
   "error.dbUnavailable":
     "The database is currently unavailable. Try again shortly, or contact your administrator.",
@@ -515,6 +521,10 @@ export const en = {
   "tgSetup.qrExpired":
     "The QR code expired or the attempt failed. Start again.",
   "tgSetup.linkedBadge": "Linked",
+  "tgSetup.endedBadge": "Session ended",
+  "tgSetup.endedBody":
+    "Telegram no longer accepts TeleVault's saved session - it was ended under Telegram's Settings → Devices, or by Telegram itself. Your archived messages are untouched. Link again to continue archiving.",
+  "tgSetup.relinkEndedButton": "Link again",
   "tgSetup.linkedBody":
     "Your Telegram account is linked for this session. Relinking replaces the saved session with a new one; the old session is not ended automatically (see Settings → Telegram devices).",
   "tgSetup.relinkButton": "Relink a different account",

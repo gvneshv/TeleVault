@@ -30,6 +30,8 @@ const state = {
   // "unknown" until the first status fetch resolves - avoids flashing a wrong running/stopped label for a moment on page load.
   status: "unknown",
   busy: false,
+  // Telegram has rejected the saved session (GET /api/telethon/status): why a start that was accepted never reaches "running".
+  sessionEnded: false,
 };
 
 /** @param {HTMLElement} button */
@@ -70,6 +72,7 @@ async function refreshStatus(button) {
     const next = data.running ? "running" : "stopped";
     const changed = next !== state.status;
     state.status = next;
+    state.sessionEnded = !!data.session_ended;
     // Other views (Settings -> Files says whether files can be saved right now) follow the archiver without a poll of their own.
     if (changed)
       document.dispatchEvent(
@@ -98,9 +101,18 @@ async function settlePoll(button, expected) {
     );
     await refreshStatus(button); // updates state.status, still renders busy since state.busy is still true
     if (state.status === expected) break;
+    // The worker found out that the session is dead and has exited: waiting longer cannot change anything.
+    if (expected === "running" && state.sessionEnded) break;
   }
   state.busy = false;
   render(button);
+  if (
+    expected === "running" &&
+    state.status !== "running" &&
+    state.sessionEnded
+  ) {
+    await showAlert(t("error.telegramSessionEnded"));
+  }
 }
 
 /** @param {HTMLElement} button */

@@ -54,7 +54,14 @@ function renderHealthReport(data) {
 
   // session_exists: whether this account has signed in to Telegram (Settings -> Telegram setup).
   // Every account has its own session now, so this is a real per-account check - a plain ✗ here means "link Telegram", not "not applicable to you".
-  const sessionRow = checkRow(t("health.sessionExists"), data.session_exists);
+  // session_ended: a session is saved but Telegram has rejected it.
+  // A third state: "found" would read as healthy.
+  const sessionRow = data.session_ended
+    ? checkRow(t("health.sessionEnded"), false)
+    : checkRow(t("health.sessionExists"), data.session_exists);
+  const sessionMessage = data.session_ended
+    ? `<p class="health-archive-message health-archive-message--urgent">${t("health.sessionEndedHelp")} <a href="/telegram-setup.html" class="settings-fix-link">${t("health.relink")}</a></p>`
+    : "";
 
   // An account with no archive_db_ref at all hasn't FAILED a database check - there is simply nothing to check yet.
   // This row used to render an ✗ for it unconditionally, which read as "your database is broken" directly above a message saying it just isn't set up yet.
@@ -98,6 +105,7 @@ function renderHealthReport(data) {
       ${dbRow}
       ${sessionRow}
     </ul>
+    ${sessionMessage}
     ${archiveMessage}
     <button id="health-refresh" class="health-refresh-btn" type="button">${t("health.refresh")}</button>
   `;
