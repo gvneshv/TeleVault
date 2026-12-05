@@ -9,6 +9,12 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed - a Telegram session ended from Telegram looked fine everywhere
+
+Ending TeleVault's session under Telegram's Settings -> Devices left Health with a green "session found", the setup page saying "Linked", the archiver starting and silently stopping, and a backfill failing with only "Error": "linked" meant only "a session is saved". TeleVault now remembers that Telegram rejected the session. Health shows "Telegram session ended" with a link to the setup page, which offers to link again; Start archiver and Start backfill answer with that explanation (409 `telegram_session_ended`); a backfill's history line and the note under the Start button say why. The mark is set when a worker is refused at startup, when the session dies while the archiver or a backfill is running, and when the Devices list gets that answer; it is set only when Telegram names a dead session, never for a network failure, a rate limit or a Telegram server error. Linking again, unlinking or saving new API credentials clears it. Only a time is stored, no session data. A session that was ended before this update is marked the first time something tries to use it. Also fixed on the way: the note under Start backfill for a run too quick for a progress bar was worked out after the page had been drawn, so it did not appear. Cache v77; reload the page once.
+
+**Upgrading:** run `alembic -c alembic_control.ini upgrade head` (a new column `users.telegram_session_ended_at`; nothing migrates it automatically), then restart the API server. Until then everything behaves as before.
+
 ### Fixed - a chat could open at some photo instead of the newest message
 
 Opening a chat scrolled to the newest message at once, but the photos in it are fetched afterwards and have no known height until they arrive; each one pushed the messages below it further down, so the view ended up part-way up the history, parked at a photo. The view is now held at the newest message (or at the message a link points to) while the content is still growing, and let go the moment you scroll, touch, press a key or click, after 15 seconds at the latest, or when another conversation opens. New `web/js/lib/scroll-hold.js` (added to the service worker's file list, cache v76); reload the page once. This is the cause I found by reading the code and reproducing the effect with late-loading images in a test page; it has not been confirmed in your own chats yet.
