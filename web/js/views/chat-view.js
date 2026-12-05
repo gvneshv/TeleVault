@@ -44,6 +44,7 @@ import { t, getCurrentLang } from "../i18n.js";
 import { escapeHtml, highlightMatches } from "../lib/dom.js";
 import { localizeCallLabel } from "../lib/call-labels.js";
 import { renderMediaBlock, initMediaView } from "../lib/media-view.js";
+import { holdScroll } from "../lib/scroll-hold.js";
 import { apiFetch } from "../lib/auth.js";
 import { describeError } from "../lib/errors.js";
 import { renderArchiveErrorState } from "../lib/archive-error.js";
@@ -1658,23 +1659,35 @@ function initPanelResizer() {
 // Conversation: loading
 // ---------------------------------------------------------------------------
 
-/** Scroll to the anchor message (and outline it for a moment), or to the newest message when there is no anchor. */
+/** Releases the running scroll hold (lib/scroll-hold.js) of the conversation that was just positioned, if any. */
+let releaseScrollHold = null;
+
+/**
+ * Scroll to the anchor message (and outline it for a moment), or to the newest message when there is no anchor,
+ * and keep it there while photos above or below it finish loading (see lib/scroll-hold.js for why that is needed).
+ */
 function positionScroll() {
   const el = scroller();
   if (!el) return;
-  const anchor =
-    state.anchorId !== null
-      ? el.querySelector(`.cv-msg[data-id="${state.anchorId}"]`)
-      : null;
+  releaseScrollHold?.();
+  const anchorId = state.anchorId;
+  const place = () => {
+    const anchor =
+      anchorId !== null
+        ? el.querySelector(`.cv-msg[data-id="${anchorId}"]`)
+        : null;
+    if (anchor) anchor.scrollIntoView({ block: "center" });
+    else el.scrollTop = el.scrollHeight;
+    return anchor;
+  };
+  const anchor = place();
+  releaseScrollHold = holdScroll(el, place);
   if (anchor) {
-    anchor.scrollIntoView({ block: "center" });
     clearTimeout(anchorTimer);
     anchorTimer = setTimeout(() => {
       anchor.classList.remove("cv-msg--anchor");
       state.anchorId = null;
     }, ANCHOR_HIGHLIGHT_MS);
-  } else {
-    el.scrollTop = el.scrollHeight;
   }
 }
 
@@ -1688,6 +1701,7 @@ async function openRoute(route) {
   const previous = state.route;
   state.route = route;
   renderPanelSelection();
+  releaseScrollHold?.(); // the view of the previous conversation must not be pulled around any more
 
   if (route.chatId === null) {
     state.convSeq++;
