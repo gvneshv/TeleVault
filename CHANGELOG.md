@@ -9,7 +9,13 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-_Nothing yet._
+### Fixed - a chat could open at some photo instead of the newest message
+
+Opening a chat scrolled to the newest message at once, but the photos in it are fetched afterwards and have no known height until they arrive; each one pushed the messages below it further down, so the view ended up part-way up the history, parked at a photo. The view is now held at the newest message (or at the message a link points to) while the content is still growing, and let go the moment you scroll, touch, press a key or click, after 15 seconds at the latest, or when another conversation opens. New `web/js/lib/scroll-hold.js` (added to the service worker's file list, cache v76); reload the page once. This is the cause I found by reading the code and reproducing the effect with late-loading images in a test page; it has not been confirmed in your own chats yet.
+
+### Changed - edits of a message whose words were not saved are now recorded
+
+3.2.0 skipped an edit of a message recorded without its words (Text switched off), because without the old words an edit cannot be told from a background update. It is now recorded when Telegram's own edit date is present and newer than the last edit seen: the history shows that the message was edited and when ("Text not saved" on both sides), never the words. A repeated delivery of the same event, or an event with no edit date, is still not counted. Side effect: a bot changing its own inline keyboard also moves Telegram's edit date, so that counts as an edit. No migration.
 
 ---
 
@@ -38,7 +44,7 @@ Until step 1 is done nothing breaks: the archiver downloads no files and the Set
 - **Edits are now versions of the words AND the file.** Replacing a photo with a video, adding or removing a file, or changing both at once is recorded as an edit, even when the words stayed the same. Every edit is judged by the settings of that moment: an audio file added while Audio is off is shown everywhere as "Audio - not saved (switched off or stopped in Settings)", and the next edit that adds a video is saved normally. A message with text and a file shows both, and all of its edits are counted.
 - **The replaced file is kept** (new table `message_media_history`): the edit history shows each earlier file next to its words and opens it from the kept copy (`GET /api/media/history/{id}/file`, served by the same safety rules as any file). Kept files count in the storage figures, go away with their message (purge, clear, automatic cleanup) and are never removed by the orphan sweep. A file that was replaced before it was downloaded says "replaced before it was saved".
 - **Limits, stated plainly:**
-  - while Text is off, a pure words-only edit of a message whose words were not saved is not counted (Telegram sends the same event for link previews, and without the old words the two cannot be told apart);
+  - while Text is off, a pure words-only edit of a message whose words were not saved was not counted in 3.2.0 (fixed afterwards, see Unreleased);
   - files archived before this release have no fingerprint yet, so an edit that keeps the same kind of file is not seen as a replacement until the fingerprint is learned from the next edit event;
   - only messages that arrive from now on are tracked this way.
 - **Upgrading:** one new archive migration (`i6d0f4b8c137`: `messages.text_withheld`, `message_media.tg_media_id`, three columns on `message_edits`, the `message_media_history` table, and `text` accepted in `media_skipped_kinds`): run `python scripts/migrate_archives.py`. Until then the Text switch answers 409 `archive_outdated` when you try to turn it off, edits record only words as before, and everything else works. Restart the archiver and reload the page once (service worker cache v75).
