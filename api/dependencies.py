@@ -269,6 +269,7 @@ def require_archiving_ready(
     Raises HTTPException 409 (not 403: nothing is forbidden, something just isn't set up yet - same stance as get_archive_connection()),
     with a `detail` the frontend can translate (web/js/lib/errors.js):
         - telegram_not_linked: no saved API credentials or no signed-in session yet.
+        - telegram_session_ended: a session is saved, but Telegram has rejected it; the account has to be linked again.
         - archive_unattached:  Telegram is linked but there is no archive database yet (same code get_archive_connection() uses for the identical fact).
         - account_locked (403): an admin locked this account.
           Only reachable within one access-token lifetime of the lock (see get_current_user()'s note) -
@@ -287,6 +288,14 @@ def require_archiving_ready(
             detail={
                 "message": "Link your Telegram account first (Settings -> Telegram setup).",
                 "reason": "telegram_not_linked",
+            },
+        )
+    if control_db.queries.telegram_session_ended(user):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "Your Telegram session was ended. Link your Telegram account again (Settings -> Telegram setup).",
+                "reason": "telegram_session_ended",
             },
         )
     if user["archive_db_ref"] is None:

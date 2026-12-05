@@ -193,3 +193,4 @@ class TelegramStatusOut(BaseModel):
 
     has_credentials: bool
     has_session: bool
+    session_ended: bool = False  # a session is saved, but Telegram has rejected it: link again

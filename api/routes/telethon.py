@@ -20,7 +20,8 @@ Rare on a small private server, but worth knowing about.
 
 What /start does NOT tell you: whether the worker then actually managed to log in.
 The process is launched and this returns immediately;
-if the saved Telegram session turns out to be invalid, main.py logs why and exits, and the status simply never becomes "running".
+if the saved Telegram session turns out to be invalid, main.py logs why and exits, and the status never becomes "running".
+When Telegram itself rejected the session, main.py records that, /status reports `session_ended` and /start refuses from then on.
 See main.py's "Telethon client" step.
 """
 import json
@@ -32,7 +33,9 @@ import time
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.exc import SQLAlchemyError
 
+import control_db
 from api.dependencies import get_current_user, require_archiving_ready
 from api.process_utils import pid_alive, is_backfill_running
 from utils.security import DecodedAccessToken
@@ -62,13 +65,32 @@ def _is_running(user_id: int) -> bool:
     return (time.time() - data["updated_at"]) < STALE_AFTER_SECONDS
 
 
+def _session_ended(user_id: int) -> bool:
+    """
+    Whether Telegram has rejected this account's session - why a start can end without ever running.
+    False if the control database cannot be read: the status poll must keep answering "is it running" on its own.
+    """
+    try:
+        with control_db.get_connection() as conn:
+            user = control_db.queries.get_user_by_id(conn, user_id)
+    except SQLAlchemyError:
+        return False
+    return bool(user and control_db.queries.telegram_session_ended(user))
+
+
 @router.get("/status")
 def get_telethon_status(current: DecodedAccessToken = Depends(get_current_user)):
     data = _heartbeat(current["user_id"])
     if data is None:
-        return {"running": False}
+        return {"running": False, "session_ended": _session_ended(current["user_id"])}
     age = time.time() - data["updated_at"]
-    return {"running": age < STALE_AFTER_SECONDS, "last_heartbeat_age_seconds": round(age, 1)}
+    running = age < STALE_AFTER_SECONDS
+    # Asked only while stopped: a running archiver is its own proof, and the poll stays a plain file read then.
+    return {
+        "running": running,
+        "last_heartbeat_age_seconds": round(age, 1),
+        "session_ended": not running and _session_ended(current["user_id"]),
+    }
 
 
 @router.post("/start")

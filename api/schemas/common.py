@@ -53,6 +53,7 @@ class HealthOut(BaseModel):
     )
     db_readable: bool
     session_exists: bool
+    session_ended: bool = Field(False, description="The saved session has been rejected by Telegram; the account has to be linked again.")
     db_message_count: int | None = Field(
         None, description="Quick sanity check - total rows in messages table. None when archive_status != 'ok'."
     )

@@ -289,6 +289,7 @@ def get_status(
     return TelegramStatusOut(
         has_credentials=user["telegram_api_id"] is not None and user["telegram_api_hash"] is not None,
         has_session=user["telegram_session_string"] is not None,
+        session_ended=control_db.queries.telegram_session_ended(user),
     )
 
 

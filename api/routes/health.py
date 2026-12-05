@@ -56,6 +56,9 @@ def health_check(
     `session_exists`: whether this account has a Telegram session saved (signed in through the web UI - see api/routes/telegram.py).
     It does NOT mean the archiver is currently connected to Telegram - that is GET /api/telethon/status's job.
 
+    `session_ended`: the saved session is one Telegram has since rejected (ended under Telegram's Settings -> Devices, say).
+    Recorded when TeleVault runs into it (a worker start or run, the devices list), not checked live here.
+
     A 200 response is always returned once the caller is authenticated - the body carries the real state, not the HTTP status,
     so partial-health states (e.g. "unattached") render as a normal page state in the UI rather than an error.
     (An invalid/expired/missing token itself still 401s, via get_current_user() above, same as every other authenticated route.)
@@ -87,13 +90,16 @@ def health_check(
     # Reads the control DB row already fetched above; nothing on disk is consulted (there is no shared .session file any more).
     session_exists = bool(user and user["telegram_session_string"])
 
+    session_ended = bool(user and control_db.queries.telegram_session_ended(user))
+
     db_readable = archive_status == "ok"
-    status = "ok" if (db_readable and session_exists) else "degraded"
+    status = "ok" if (db_readable and session_exists and not session_ended) else "degraded"
 
     return HealthOut(
         status=status,
         archive_status=archive_status,
         db_readable=db_readable,
         session_exists=session_exists,
+        session_ended=session_ended,
         db_message_count=message_count,
     )

@@ -19,6 +19,9 @@ Guards, in order:
   3. One management operation per account at a time (an asyncio lock):
   two tabs clicking at once would otherwise open two simultaneous Telegram connections with the same session.
 
+A "Telegram no longer accepts this session" answer is also recorded in the control database,
+so that Health, the setup page and the Start buttons say the same as this card.
+
 No state is kept between requests and no connection to Telegram outlives a request.
 """
 
@@ -56,8 +59,17 @@ def _http(exc: TelegramSessionError) -> HTTPException:
     return HTTPException(status_code=exc.status_code, detail={"message": exc.message, "reason": exc.reason})
 
 
-def _linked_account_or_409(control_conn: Connection, user_id: int) -> tuple[int, str, str]:
-    """(api_id, api_hash, session_string) of an account that is fully linked and idle, or the 409 that says why not.
+def _failed(control_conn: Connection, user_id: int, exc: TelegramSessionError, stored_session: str) -> HTTPException:
+    """The HTTP error for a failed Telegram call.
+    If Telegram rejected the session itself, remember that first.
+    `stored_session` is the encrypted value the call used (see mark_telegram_session_ended)."""
+    if exc.reason == "telegram_session_invalid":
+        control_db.queries.mark_telegram_session_ended(control_conn, user_id, stored_session)
+    return _http(exc)
+
+
+def _linked_account_or_409(control_conn: Connection, user_id: int) -> tuple[int, str, str, str]:
+    """(api_id, api_hash, session_string, session as stored) of an account that is fully linked and idle, or the 409 that says why not.
     Decrypted values never leave this call chain."""
     user = control_db.queries.get_user_by_id(control_conn, user_id)
     if (
@@ -84,7 +96,7 @@ def _linked_account_or_409(control_conn: Connection, user_id: int) -> tuple[int,
     session_string = decrypt_secret(user["telegram_session_string"])
     # decrypt_secret() maps None -> None; all three were just checked non-None, so these asserts only narrow the types for the checker.
     assert api_id is not None and api_hash is not None and session_string is not None
-    return int(api_id), api_hash, session_string
+    return int(api_id), api_hash, session_string, user["telegram_session_string"]
 
 
 def _device_out(d: TelegramDevice) -> TelegramDeviceOut:
@@ -116,13 +128,13 @@ async def list_devices(
 
     Contains IP addresses and locations, so it is never cached (`Cache-Control: no-store`) and nothing from it is logged.
     """
-    api_id, api_hash, session_string = _linked_account_or_409(control_conn, current["user_id"])
+    api_id, api_hash, session_string, stored_session = _linked_account_or_409(control_conn, current["user_id"])
     response.headers["Cache-Control"] = "no-store"
     async with _lock_for(current["user_id"]):
         try:
             devices = await telegram_sessions.list_devices(api_id, api_hash, session_string)
         except TelegramSessionError as exc:
-            raise _http(exc)
+            raise _failed(control_conn, current["user_id"], exc, stored_session)
     logger.info("Listed %d Telegram device(s) for user %d", len(devices), current["user_id"])
     return TelegramDevicesOut(devices=[_device_out(d) for d in devices])
 
@@ -139,12 +151,12 @@ async def end_device(
     400 telegram_cannot_end_current for TeleVault's own session (that is "Unlink Telegram"), 404 if the device is already gone,
     409 telegram_session_too_new if Telegram refuses because TeleVault's own session is too young to end others.
     """
-    api_id, api_hash, session_string = _linked_account_or_409(control_conn, current["user_id"])
+    api_id, api_hash, session_string, stored_session = _linked_account_or_409(control_conn, current["user_id"])
     async with _lock_for(current["user_id"]):
         try:
             await telegram_sessions.end_device(api_id, api_hash, session_string, int(device_hash))
         except TelegramSessionError as exc:
-            raise _http(exc)
+            raise _failed(control_conn, current["user_id"], exc, stored_session)
     logger.info("Ended a Telegram device for user %d", current["user_id"])
     return TelegramDeviceEndedOut()
 
@@ -160,11 +172,11 @@ async def end_other_devices(
     Same errors as ending a single device (minus the 404 / "current" ones).
     Not undoable: every ended device has to sign in again.
     """
-    api_id, api_hash, session_string = _linked_account_or_409(control_conn, current["user_id"])
+    api_id, api_hash, session_string, stored_session = _linked_account_or_409(control_conn, current["user_id"])
     async with _lock_for(current["user_id"]):
         try:
             await telegram_sessions.end_other_devices(api_id, api_hash, session_string)
         except TelegramSessionError as exc:
-            raise _http(exc)
+            raise _failed(control_conn, current["user_id"], exc, stored_session)
     logger.info("Ended all other Telegram devices for user %d", current["user_id"])
     return TelegramDeviceEndedOut()
