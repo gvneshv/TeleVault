@@ -81,6 +81,11 @@ users = Table(
     Column("telegram_api_id", Text),
     Column("telegram_api_hash", Text),
     Column("telegram_session_string", Text),
+    # When TeleVault learned that Telegram no longer accepts that session (ended under Telegram's Settings -> Devices, account deactivated, ...).
+    # NULL = not known to be ended.
+    # The session string is kept: this is a fact about it, not an unlink.
+    # Cleared whenever the string is replaced or removed (control_db/queries.py).
+    Column("telegram_session_ended_at", TIMESTAMP(timezone=True)),
     Column("archive_db_ref", Text),
     # The archive database's OWN Postgres login (see db/provisioning.py): the role name,
     # and its password encrypted with utils/crypto.py's Fernet key like the telegram_* columns.

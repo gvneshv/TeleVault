@@ -842,6 +842,62 @@ def set_archive_db_login(conn: Connection, user_id: int, archive_db_user: str, a
         raise
 
 
+def _has_session_ended_column(conn: Connection) -> bool:
+    """
+    Whether the control database has users.telegram_session_ended_at.
+    Code can be updated before `alembic -c alembic_control.ini upgrade head` has run, and linking or unlinking Telegram must keep working then.
+    """
+    return conn.execute(
+        sql_text(
+            "SELECT 1 FROM information_schema.columns "
+            "WHERE table_schema = current_schema() AND table_name = 'users' AND column_name = 'telegram_session_ended_at'"
+        )
+    ).first() is not None
+
+
+def _forget_session_ended(conn: Connection) -> str:
+    """The extra SET clause for every write that replaces or removes the session string: a "this session ended" mark must not outlive its session."""
+    return ", telegram_session_ended_at = NULL" if _has_session_ended_column(conn) else ""
+
+
+def telegram_session_ended(user: dict[str, Any]) -> bool:
+    """
+    Whether this users row holds a session Telegram has rejected.
+    False for an unlinked account, and (via .get) on a control database that predates the column.
+    """
+    return bool(user["telegram_session_string"] and user.get("telegram_session_ended_at"))
+
+
+def mark_telegram_session_ended(conn: Connection, user_id: int, encrypted_session_string: str) -> bool:
+    """
+    Record that Telegram no longer accepts `encrypted_session_string`.
+    Call it only when Telegram itself said so (utils/telegram_sessions.py), never for a network or credentials failure.
+
+    The caller passes the exact stored (encrypted) value it tried.
+    A worker can learn that its session is dead after the person has already linked again, and that late report must not mark the new session.
+    The first time of the mark is kept.
+
+    Returns True if the session is now marked, False if it is no longer the stored one or the column is not there yet.
+    """
+    if not _has_session_ended_column(conn):
+        conn.rollback()
+        logger.warning("Cannot record the ended Telegram session of user %d: run `alembic -c alembic_control.ini upgrade head`.", user_id)
+        return False
+    try:
+        result = conn.execute(
+            sql_text(
+                "UPDATE users SET telegram_session_ended_at = COALESCE(telegram_session_ended_at, CURRENT_TIMESTAMP) "
+                "WHERE id = :user_id AND telegram_session_string = :session_string"
+            ),
+            {"user_id": user_id, "session_string": encrypted_session_string},
+        )
+        conn.commit()
+        return result.rowcount > 0
+    except Exception:
+        conn.rollback()
+        raise
+
+
 def set_telegram_credentials(conn: Connection, user_id: int, encrypted_api_id: str, encrypted_api_hash: str) -> bool:
     """
     Store a user's own Telegram app credentials (api_id/api_hash from my.telegram.org), already Fernet-encrypted by the caller
@@ -861,9 +917,9 @@ def set_telegram_credentials(conn: Connection, user_id: int, encrypted_api_id: s
     try:
         result = conn.execute(
             sql_text(
-                """
+                f"""
                 UPDATE users
-                SET telegram_api_id = :api_id, telegram_api_hash = :api_hash, telegram_session_string = NULL
+                SET telegram_api_id = :api_id, telegram_api_hash = :api_hash, telegram_session_string = NULL{_forget_session_ended(conn)}
                 WHERE id = :user_id
                 """
             ),
@@ -899,7 +955,7 @@ def clear_telegram_session(conn: Connection, user_id: int) -> bool:
     """
     try:
         result = conn.execute(
-            sql_text("UPDATE users SET telegram_session_string = NULL WHERE id = :user_id"),
+            sql_text(f"UPDATE users SET telegram_session_string = NULL{_forget_session_ended(conn)} WHERE id = :user_id"),
             {"user_id": user_id},
         )
         if result.rowcount == 0:
@@ -926,7 +982,7 @@ def set_telegram_session(conn: Connection, user_id: int, encrypted_session_strin
     """
     try:
         result = conn.execute(
-            sql_text("UPDATE users SET telegram_session_string = :session_string WHERE id = :user_id"),
+            sql_text(f"UPDATE users SET telegram_session_string = :session_string{_forget_session_ended(conn)} WHERE id = :user_id"),
             {"user_id": user_id, "session_string": encrypted_session_string},
         )
         if result.rowcount == 0:
