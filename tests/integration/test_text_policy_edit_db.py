@@ -7,6 +7,8 @@ Two rules are tested here against a real PostgreSQL:
     and every edit is judged by the switches in force when it happens.
 """
 
+from datetime import timedelta
+
 import sqlalchemy as sa
 
 import db.queries as q
@@ -182,10 +184,38 @@ class TestTextEdits:
         assert step["new_text_withheld"] is True and step["old_text_withheld"] is False
         assert row(archive.conn, mid)["text"] is None and row(archive.conn, mid)["text_withheld"] is True
 
-    def test_a_pure_text_change_to_a_withheld_message_is_not_counted(self, archive):
+    def test_an_edit_of_a_withheld_message_is_counted_by_telegrams_edit_date(self, archive):
+        """The words are gone, but "this message was edited, and when" is still worth keeping."""
+        q.save_media_policy(archive.conn, ALL_KINDS, text=False)
+        mid = post(archive.conn, text="secret")
+        edit(archive.conn, "secret, edited", at=T0 + timedelta(minutes=1))
+        step = edits(archive.conn, mid)[0]
+        assert step["old_text"] is None and step["new_text"] is None
+        assert step["old_text_withheld"] is True and step["new_text_withheld"] is True
+        assert step["file_changed"] is False
+        assert row(archive.conn, mid)["is_edited"] is True and row(archive.conn, mid)["text"] is None
+
+    def test_every_later_edit_date_is_another_edit_and_a_repeat_is_not(self, archive):
+        q.save_media_policy(archive.conn, ALL_KINDS, text=False)
+        mid = post(archive.conn, text="secret")
+        first = T0 + timedelta(minutes=1)
+        edit(archive.conn, "a", at=first)
+        edit(archive.conn, "a", at=first)  # the same event delivered twice
+        assert len(edits(archive.conn, mid)) == 1
+        edit(archive.conn, "b", at=T0 + timedelta(minutes=2))
+        assert len(edits(archive.conn, mid)) == 2
+
+    def test_an_event_without_an_edit_date_is_not_counted_for_a_withheld_message(self, archive):
+        """Without a date there is nothing to tell a real edit from a background update."""
         q.save_media_policy(archive.conn, ALL_KINDS, text=False)
         mid = post(archive.conn, text="secret")
         edit(archive.conn, "secret, edited")
+        assert edits(archive.conn, mid) == []
+
+    def test_a_message_with_saved_words_is_still_judged_by_its_words(self, archive):
+        """The edit-date rule is only for withheld words: an unchanged text with a new edit date is a link preview, not an edit."""
+        mid = post(archive.conn, text="same")
+        edit(archive.conn, "same", at=T0 + timedelta(minutes=1))
         assert edits(archive.conn, mid) == []
 
     def test_removing_the_words_of_a_withheld_message_is_counted(self, archive):

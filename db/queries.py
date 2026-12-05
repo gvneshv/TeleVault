@@ -2138,8 +2138,12 @@ def record_edit(
       3. messages gets the new words and is marked edited.
 
     The Text switch applies here too: while it is off the new words are not stored (NULL, new_text_withheld).
-    A message whose own words were withheld cannot be compared with the new ones, so a pure text change to it is NOT recorded
-    (Telegram fires the same event for link previews, and without the old words the two cannot be told apart); a file change or removed text still is.
+    A message whose own words were withheld cannot be compared with the new ones, so the words cannot tell us whether it was edited.
+    Telegram's own `edit_date` can: it moves when somebody edits the message, and not for most background updates (link previews, view counts).
+    So for such a message an edit is recorded when `edited_at` (Telegram's edit_date) is given and newer than the last edit we recorded (or there is none yet);
+    a duplicate delivery of the same event, or an event without an edit_date, is not counted.
+    Nothing but the fact and the time of the edit is kept - the words stay unsaved.
+    (A bot changing its own inline keyboard also moves edit_date, so that counts as an edit.)
     When the words did not change they are left exactly as stored, whatever the switch says now.
 
     On an archive without migration i6d0f4b8c137 only words are tracked, as before. `media_*` describe the message AFTER the edit (None = no file).
@@ -2164,7 +2168,12 @@ def record_edit(
 
     # Telegram fires MessageEdited for non-text changes too: link preview generation, inline keyboard updates, view counts, etc.
     # A text that is identical is nothing to record - unless the file changed.
-    text_changed = (not new_text) if old_withheld else (old_text != new_text)
+    if old_withheld:
+        # No old words to compare with: removed words, or a Telegram edit_date newer than the last edit we saw (see the docstring).
+        last_edit = row.get("edited_at")
+        text_changed = (not new_text) or (edited_at is not None and (last_edit is None or ts > last_edit))
+    else:
+        text_changed = old_text != new_text
 
     current_media = None
     file_changed = False
