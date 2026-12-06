@@ -31,7 +31,7 @@ process.stdout.write(JSON.stringify({
 
 def test_the_reason_is_translated():
     web = (REPO_ROOT / "web" / "js").as_uri()
-    done = subprocess.run(["node", "--input-type=module", "-e", SCRIPT % {"web": web}], capture_output=True, text=True, timeout=60)
+    done = subprocess.run(["node", "--input-type=module", "-e", SCRIPT % {"web": web}], capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert done.returncode == 0, done.stderr
     out = json.loads(done.stdout)
     assert out["en"] and out["uk"] and out["shown"] in (out["en"], out["uk"])

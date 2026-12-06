@@ -83,7 +83,7 @@ def result(tmp_path_factory):
     (base / "scroll-hold.js").write_text((REPO_ROOT / "web" / "js" / "lib" / "scroll-hold.js").read_text(encoding="utf-8"), encoding="utf-8")
     (base / "package.json").write_text('{"type":"module"}', encoding="utf-8")
     (base / "run.mjs").write_text(SCRIPT, encoding="utf-8")
-    done = subprocess.run(["node", "run.mjs"], cwd=base, capture_output=True, text=True, timeout=60)
+    done = subprocess.run(["node", "run.mjs"], cwd=base, capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout)
 
