@@ -60,7 +60,7 @@ def account(client, control_engine):
     stored = encrypted("alice-session")
     with control_engine.connect() as conn:
         cq.set_telegram_session(conn, user_id, stored)
-    return SimpleNamespace(token=token, user_id=user_id, stored=stored)
+    return SimpleNamespace(token=token, user_id=user_id, stored=stored, admin=admin)
 
 
 def ended_at(engine, user_id):
@@ -71,6 +71,12 @@ def ended_at(engine, user_id):
 def mark(engine, account):
     with engine.connect() as conn:
         return cq.mark_telegram_session_ended(conn, account.user_id, account.stored)
+
+
+def listed_for_admin(client, account):
+    """The account's row in the admin's list (GET /api/admin/users)."""
+    users = client.get("/api/admin/users", headers=auth(account.admin)).json()["users"]
+    return next(u for u in users if u["id"] == account.user_id)
 
 
 class TestRecording:
@@ -125,6 +131,10 @@ class TestControlDatabaseNotYetMigrated:
             assert cq.set_telegram_credentials(conn, account.user_id, encrypted("1"), encrypted("h")) is True
             assert cq.clear_telegram_session(conn, account.user_id) is True
 
+    def test_the_admin_list_still_works(self, client, account, old_schema):
+        row = listed_for_admin(client, account)
+        assert (row["has_telegram_session"], row["telegram_session_ended"]) == (True, False)
+
 
 class TestSurfaces:
     def test_before_anything_is_known_the_account_reads_as_linked(self, client, account):
@@ -165,3 +175,23 @@ class TestDevicesList:
         resp = client.get("/api/telegram/sessions", headers=auth(account.token))
         assert resp.json()["detail"]["reason"] == "telegram_unreachable"
         assert ended_at(control_engine, account.user_id) is None
+
+
+class TestAdminList:
+    """The admin's list of accounts must not say "linked" for a session Telegram has already rejected."""
+
+    def test_a_working_session_is_linked(self, client, account):
+        row = listed_for_admin(client, account)
+        assert (row["has_telegram_session"], row["telegram_session_ended"]) == (True, False)
+
+    def test_an_ended_session_is_saved_but_marked_ended(self, client, control_engine, account):
+        mark(control_engine, account)
+        row = listed_for_admin(client, account)
+        assert (row["has_telegram_session"], row["telegram_session_ended"]) == (True, True)
+
+    def test_an_unlinked_account_is_not_ended(self, client, control_engine, account):
+        mark(control_engine, account)
+        with control_engine.connect() as conn:
+            cq.clear_telegram_session(conn, account.user_id)
+        row = listed_for_admin(client, account)
+        assert (row["has_telegram_session"], row["telegram_session_ended"]) == (False, False)

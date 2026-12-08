@@ -109,9 +109,17 @@ function renderUserRow(user, currentUserId) {
     `;
   }
 
+  // "Linked" only while Telegram still accepts the saved session; an ended one is said out loud (same wording as the Health card).
+  let telegramLabel = t("admin.tgNotLinked");
+  if (user.has_telegram_session) {
+    telegramLabel = user.telegram_session_ended
+      ? t("admin.tgSessionEnded")
+      : t("admin.tgLinked");
+  }
+
   // One " · "-joined line instead of separate spans, so the facts read as a list rather than one run-on sentence.
   const meta = [
-    user.has_telegram_session ? t("admin.tgLinked") : t("admin.tgNotLinked"),
+    telegramLabel,
     user.has_archive ? t("admin.archiveSet") : t("admin.archiveMissing"),
     `${t("admin.createdLabel")}: ${formatDate(user.created_at)}`,
     `${t("admin.lastLoginLabel")}: ${formatDate(user.last_login_at)}`,
@@ -553,7 +561,8 @@ function initAdminView() {
   loadInvites(root);
 }
 
-export { initAdminView };
+// renderUserRow is exported only so tests/unit/test_admin_session_js.py can run the real row builder under Node.
+export { initAdminView, renderUserRow };
 
 // Re-render in the new language - no re-fetch needed, same reasoning as every other view's langchange listener.
 document.addEventListener("televault:langchange", () => {

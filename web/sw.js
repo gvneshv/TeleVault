@@ -134,9 +134,11 @@
  * changed js/views/chat-view.js.
  * v77 (a Telegram session ended from Telegram is said out loud): changed js/views/{health,telegram-setup,backfill}.js, js/archiver-toggle.js,
  * js/lib/errors.js and i18n/{en,uk}.js; no file added or removed.
+ * v78 (the admin's account list no longer says "linked" for an ended session): changed js/views/admin.js and i18n/{en,uk}.js (new admin.tgSessionEnded);
+ * no file added or removed.
  */
 
-const CACHE_NAME = "televault-shell-v77";
+const CACHE_NAME = "televault-shell-v78";
 const SHELL_FILES = [
   "/",
   "/index.html",

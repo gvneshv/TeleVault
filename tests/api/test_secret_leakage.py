@@ -63,7 +63,7 @@ def test_the_admin_user_list_shows_that_a_session_exists_but_never_what_it_is(cl
     users = client.get("/api/admin/users", headers=auth(world["admin"])).json()["users"]
     alice = next(u for u in users if u["username"] == "alice")
     assert alice["has_telegram_session"] is True
-    assert set(alice) == {"id", "username", "is_admin", "is_locked", "created_at", "last_login_at", "has_telegram_session", "has_archive"}
+    assert set(alice) == {"id", "username", "is_admin", "is_locked", "created_at", "last_login_at", "has_telegram_session", "telegram_session_ended", "has_archive"}
 
 
 def test_credentials_endpoint_does_not_echo_them_back(client, control_engine):

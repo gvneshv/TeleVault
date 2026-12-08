@@ -607,6 +607,7 @@ export const uk = {
   "admin.deleteButton": "Видалити",
   "admin.tgLinked": "Telegram підключено",
   "admin.tgNotLinked": "Telegram не підключено",
+  "admin.tgSessionEnded": "Сесію Telegram завершено",
   "admin.archiveSet": "Архів налаштовано",
   "admin.archiveMissing": "Без архіву",
   "admin.createdLabel": "Створено",

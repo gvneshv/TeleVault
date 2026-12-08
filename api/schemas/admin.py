@@ -14,7 +14,12 @@ from pydantic import BaseModel, Field
 
 
 class AdminUserOut(BaseModel):
-    """One row of GET /admin/users. has_telegram_session / has_archive are booleans, never the underlying values - see this module's own docstring for why."""
+    """One row of GET /admin/users.
+    has_telegram_session / has_archive are booleans, never the underlying values - see this module's own docstring for why.
+
+    `telegram_session_ended` refines `has_telegram_session`: a session string is still saved, but Telegram has rejected it (the person ended it under Settings -> Devices),
+    so the account is NOT really linked any more and has to link again.
+    Without it the list kept saying "linked" for a dead session."""
 
     id: int
     username: str
@@ -23,6 +28,7 @@ class AdminUserOut(BaseModel):
     created_at: datetime
     last_login_at: datetime | None
     has_telegram_session: bool
+    telegram_session_ended: bool = False
     has_archive: bool
 
 

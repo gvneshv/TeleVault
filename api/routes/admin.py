@@ -58,6 +58,7 @@ def _to_admin_user_out(row: dict) -> AdminUserOut:
         created_at=row["created_at"],
         last_login_at=row["last_login_at"],
         has_telegram_session=row["telegram_session_string"] is not None,
+        telegram_session_ended=control_db.queries.telegram_session_ended(row),
         has_archive=row["archive_db_ref"] is not None,
     )
 

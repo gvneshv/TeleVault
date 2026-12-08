@@ -611,6 +611,7 @@ export const en = {
   "admin.deleteButton": "Delete",
   "admin.tgLinked": "Telegram linked",
   "admin.tgNotLinked": "Telegram not linked",
+  "admin.tgSessionEnded": "Telegram session ended",
   "admin.archiveSet": "Archive set up",
   "admin.archiveMissing": "No archive",
   "admin.createdLabel": "Created",
