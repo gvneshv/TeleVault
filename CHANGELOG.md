@@ -9,6 +9,12 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed - the admin's account list said "linked" for a Telegram session that had ended
+
+When a person ended TeleVault's session under Telegram's Settings -> Devices, Health and the setup page were corrected in the previous change, but the admin's list of accounts still read "Telegram linked", because it only asked whether a session string was saved. `GET /api/admin/users` now also says `telegram_session_ended` (the same mark Health and the setup page use) and the list reads "Telegram session ended" for such an account; an account with no session still reads "Telegram not linked", and a working one "Telegram linked". Still never returned: the session itself. Cache v78; reload the page once.
+
+**Upgrading:** restart the API server (the list needs the new field). No migration: it uses the column added by `d5e8a2b70c14`, and on a control database that has not been upgraded yet the list simply keeps saying "linked" for every saved session, as before.
+
 ### Fixed - a Telegram session ended from Telegram looked fine everywhere
 
 Ending TeleVault's session under Telegram's Settings -> Devices left Health with a green "session found", the setup page saying "Linked", the archiver starting and silently stopping, and a backfill failing with only "Error": "linked" meant only "a session is saved". TeleVault now remembers that Telegram rejected the session. Health shows "Telegram session ended" with a link to the setup page, which offers to link again; Start archiver and Start backfill answer with that explanation (409 `telegram_session_ended`); a backfill's history line and the note under the Start button say why. The mark is set when a worker is refused at startup, when the session dies while the archiver or a backfill is running, and when the Devices list gets that answer; it is set only when Telegram names a dead session, never for a network failure, a rate limit or a Telegram server error. Linking again, unlinking or saving new API credentials clears it. Only a time is stored, no session data. A session that was ended before this update is marked the first time something tries to use it. Also fixed on the way: the note under Start backfill for a run too quick for a progress bar was worked out after the page had been drawn, so it did not appear. Cache v77; reload the page once.
