@@ -9,6 +9,14 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added - chat view: show only messages with a certain kind of file
+
+A new **File type** dropdown in the chat's tools row (next to All / Edited / Deleted and the search box) holds five tick boxes: Photos, Videos, Voice messages, Audio and Files (documents). Tick one or several and the conversation shows only the messages whose file is ANY of them (a message has one file at most). It narrows the same window as the other filters, so it **combines** with All / Edited / Deleted and the search (for example: deleted photos), scrolling, "Jump to date" and "Show in context" keep working inside it, and "Show all messages" clears it with the rest. A message counts by the kind of its file whatever the file's state: a "Photo - waiting to be saved" placeholder is still a photo message. Only the file a message has now counts; an earlier file that an edit replaced is not matched. Ticking several boxes in a row makes one request, after the same short pause as typing in the search box. The banner above the list gains a sentence ("File type: Photos, Videos.") instead of a new text per combination.
+
+API: `GET /api/chats/{id}/window` takes `media` (repeat it: `media=photo&media=video`; kinds `photo`, `video`, `voice`, `audio`, `document`; at most five, anything else is a 422). On an archive that has not been migrated to hold files it answers 409 `archive_outdated` rather than ignoring the filter. The queries are served by the existing unique index on `message_media.message_id`; no migration and no new index. The cross-chat Messages and Deleted lists are not narrowed by file type.
+
+**Upgrading:** restart the API server; reload the page once (cache v79, new `js/lib/file-filter.js`).
+
 ### Fixed - the admin's account list said "linked" for a Telegram session that had ended
 
 When a person ended TeleVault's session under Telegram's Settings -> Devices, Health and the setup page were corrected in the previous change, but the admin's list of accounts still read "Telegram linked", because it only asked whether a session string was saved. `GET /api/admin/users` now also says `telegram_session_ended` (the same mark Health and the setup page use) and the list reads "Telegram session ended" for such an account; an account with no session still reads "Telegram not linked", and a working one "Telegram linked". Still never returned: the session itself. Cache v78; reload the page once.
@@ -1124,11 +1132,14 @@ either, so TeleVault also cannot tell "deleted for me" from "deleted for everyon
   - **Disk usage in Settings** (next to "delete data"): a bar with used / available space for media; later an expandable per-chat list with its own bars. Whether to also count text is open.
   - **Policy and terms update** once the limits exist: describe every limit and why, and that abusing the app can get the user's API id restricted by Telegram.
 - Orphan cleanup scheduler: reconcile DB records vs files on disk
-- Notifications: Web Push via service worker (requires HTTPS)
+- Notifications: Web Push via service worker (requires HTTPS, so after deployment)
 - Read receipts in GROUPS: deliberately not planned (owner's decision: flood limits and legal exposure). Private chats are done; see "Added - read receipts".
-- Reactions tracking (`message_reactions` snapshot table) - low priority
+- ~~Reactions tracking (`message_reactions` snapshot table)~~ - dropped by the owner.
+- **Parked** (owner's decision, 2026-12-08): deleting only part of a chat's data (text only / media only) and per-chat file rules. Deleting a whole chat already exists; text is tiny, so the real gain would be freeing disk space (media); and removing text collides with the rule that the fact of an edit is kept even when the words are not. If it comes back, media only comes first: delete the files, keep the row with a "file removed" label.
 
-### Planned - Last (after everything above; owner's decision 2026-11-16)
+### Planned - Last (owner's decision 2026-11-16; reordered 2026-12-08)
+
+**Order of the rest of the work (owner, 2026-12-08):** the chat-view file-type filter (done, see "Unreleased"), then the auto-read policy below, then a test of the whole app with another real Telegram account on web, phone and TV, and only then deployment (and Web Push, which needs HTTPS).
 
 - **Auto-read policy: mark chosen CHANNELS (and possibly GROUPS) as read automatically.** Wanted for one public news group the owner rarely needs but does not want to leave; the goal is zero unread without opening it. Moved to the very end because it is the first feature that **acts on the real Telegram account** (everything else only listens), and it needs its own disclosure UI and a chat picker (below).
   - **Decided:** private chats and secret chats are excluded (a read in a private chat sends the other person a receipt; secret chats: Telethon, I believe, cannot read them at all - not verified); **channels are in scope** (owner, 2026-11-18: build it for channels, or for groups and channels - which of the two is settled when the feature is designed); acts only for chats the owner chose, in their own instance (nobody, admins included, can act for another user); the Settings card carries a clear notice that the feature acts on their Telegram account like they would, **shown every time the card is opened** (not once; it is rarely visited, so repeating it costs nothing), plus a confirmation when a chat is added. Trigger: when a new message arrives in the chat, **coalesced** (at most one read acknowledgement per short interval, e.g. every 30-60 s, never one per message - Telegram's flood limits); a fixed schedule/interval can come later as a second mode.
