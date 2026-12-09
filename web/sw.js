@@ -136,9 +136,11 @@
  * js/lib/errors.js and i18n/{en,uk}.js; no file added or removed.
  * v78 (the admin's account list no longer says "linked" for an ended session): changed js/views/admin.js and i18n/{en,uk}.js (new admin.tgSessionEnded);
  * no file added or removed.
+ * v79 (chat view: "File type" dropdown): ADDED js/lib/file-filter.js (in SHELL_FILES below);
+ * changed js/views/chat-view.js, css/base.css and i18n/{en,uk}.js.
  */
 
-const CACHE_NAME = "televault-shell-v78";
+const CACHE_NAME = "televault-shell-v79";
 const SHELL_FILES = [
   "/",
   "/index.html",
@@ -168,6 +170,7 @@ const SHELL_FILES = [
   "/js/lib/media-view.js",
   "/js/lib/scroll-hold.js",
   "/js/lib/call-labels.js",
+  "/js/lib/file-filter.js",
   "/js/lib/curve-loader.js",
   "/js/lib/router.js",
   "/js/archiver-toggle.js",

@@ -3692,6 +3692,101 @@ Its hit area is wider than what is drawn, so it is easy to grab. */
   cursor: pointer;
 }
 
+/* The "File type" dropdown (js/lib/file-filter.js): a button that opens a menu of tick boxes. */
+.cv-files {
+  position: relative;
+  display: inline-flex;
+}
+
+.cv-files__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-raised);
+  color: var(--color-ink-muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+/* The drop-down arrow, drawn with borders so no icon file is needed. */
+.cv-files__btn::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 2px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.cv-files__btn:hover,
+.cv-files__btn[aria-expanded="true"],
+.cv-files__btn--on {
+  color: var(--color-ink);
+  border-color: var(--color-focus);
+}
+
+.cv-files__btn--on {
+  font-weight: 600;
+}
+
+.cv-files__btn:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+/* How many kinds are ticked; same look as the unread badge. */
+.cv-files__count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--color-focus);
+  color: var(--color-bg);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+}
+
+.cv-files__menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 30;
+  display: grid;
+  gap: 2px;
+  min-width: 200px;
+  max-width: calc(100vw - 24px);
+  padding: 6px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-panel);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.18);
+}
+
+.cv-files__menu[hidden] {
+  display: none; /* "display: grid" above would otherwise beat the hidden attribute */
+}
+
+.cv-files__opt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.cv-files__opt:hover,
+.cv-files__opt:focus-within {
+  background: var(--color-bg-raised);
+}
+
 .cv-date__btn:hover {
   color: var(--color-ink);
   border-color: var(--color-focus);

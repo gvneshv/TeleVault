@@ -14,8 +14,8 @@
  *   scrolling up asks for `before=<first id>`, scrolling down for `after=<last id>`, until has_older / has_newer say there is no more.
  *
  * Narrowing and moving around a conversation (step D)
- *   - The All / Edited / Deleted switch and the in-chat search both narrow the SAME window request (`kind=`, `q=`),
- *     so a narrowed conversation is a list of matches in order, scrolled and paged exactly like the full one.
+ *   - The All / Edited / Deleted switch, the in-chat search and the "File type" dropdown (lib/file-filter.js) all narrow the SAME window request
+ *     (`kind=`, `q=`, `media=`, which combine), so a narrowed conversation is a list of matches in order, scrolled and paged exactly like the full one.
  *     The text being searched for lives only in memory and in that request's query string - never in the address bar (a route is ids only).
  *     Each bubble of a narrowed view offers "Show in context", a normal route that clears the narrowing.
  *   - Jump to date asks for `around_date=<start of that local day>`; the window lands on the first message at or after it (on the first MATCHING one while narrowed).
@@ -43,6 +43,14 @@
 import { t, getCurrentLang } from "../i18n.js";
 import { escapeHtml, highlightMatches } from "../lib/dom.js";
 import { localizeCallLabel } from "../lib/call-labels.js";
+import {
+  addFileKindParams,
+  describeFileKinds,
+  initFileFilter,
+  renderFileFilter,
+  syncFileFilter,
+  toggleFileKind,
+} from "../lib/file-filter.js";
 import { renderMediaBlock, initMediaView } from "../lib/media-view.js";
 import { holdScroll } from "../lib/scroll-hold.js";
 import { apiFetch } from "../lib/auth.js";
@@ -142,6 +150,9 @@ const state = {
    *  Reset whenever another chat or a message in context is opened. */
   kind: "all",
   cq: "",
+  /** The kinds of file ticked in the "File type" dropdown (any of them matches); empty = no narrowing by file.
+   *  Reset together with the rest. */
+  files: [],
   /** Set when reloading the narrowed list failed, so an empty list is not mistaken for "nothing matches". */
   listError: false,
   /** Overlay layout (tablet): the chats panel is shown over the conversation. */
@@ -245,14 +256,17 @@ function fill(text, values) {
   );
 }
 
-/** True while the conversation is narrowed by the kind switch or the in-chat search. */
+/** True while the conversation is narrowed by the kind switch, the in-chat search or the file type. */
 function filtersActive() {
-  return state.kind !== "all" || state.cq.trim() !== "";
+  return (
+    state.kind !== "all" || state.cq.trim() !== "" || state.files.length > 0
+  );
 }
 
 function resetFilters() {
   state.kind = "all";
   state.cq = "";
+  state.files = [];
   state.listError = false;
 }
 
@@ -269,6 +283,7 @@ function windowUrl(chatId, extra = {}) {
     params.set(key, String(value));
   if (state.kind !== "all") params.set("kind", state.kind);
   if (state.cq.trim()) params.set("q", state.cq.trim());
+  addFileKindParams(params, state.files);
   const query = params.toString();
   return `/api/chats/${chatId}/window${query ? `?${query}` : ""}`;
 }
@@ -1115,7 +1130,7 @@ function renderMessage(message) {
  * No bar - on purpose, not by accident - when:
  *   - the position is unknown (null: not reported yet, or an archive that has not been migrated),
  *   - the owner's id is unknown (their own messages cannot be told apart, so the bar could sit before one of them),
- *   - the list is narrowed to edited/deleted messages or a search (a bar in the middle of a filtered list would mean nothing),
+ *   - the list is narrowed to edited/deleted messages, a search or a file type (a bar in the middle of a filtered list would mean nothing),
  *   - every loaded message is unread but older ones exist (the real boundary is further up, in a page that is not loaded yet),
  *   - nothing unread was written by anybody else.
  * Display only: nothing here, or anywhere in TeleVault, marks a message as read in Telegram.
@@ -1286,6 +1301,7 @@ function renderConversation() {
           )
           .join("")}
       </div>
+      ${renderFileFilter(state.files, t)}
       <label class="cv-search cv-search--chat">
         <span class="nav-icon" data-icon="search"></span>
         <input id="cv-chat-search" type="search" maxlength="${CHAT_SEARCH_MAX_LENGTH}" autocomplete="off" spellcheck="false"
@@ -1320,6 +1336,7 @@ function renderConversation() {
   document
     .getElementById("cv-chat-search")
     ?.addEventListener("input", onChatSearchInput);
+  initFileFilter(onFileKindToggled);
   document.getElementById("cv-date")?.addEventListener("change", onDateChange);
   document
     .getElementById("cv-date-btn")
@@ -1400,11 +1417,20 @@ function updateBanner() {
     return;
   }
   const hasText = state.cq.trim() !== "";
-  const key =
-    state.kind === "all"
-      ? "cv.filterQuery"
-      : `cv.filter${state.kind === "edited" ? "Edited" : "Deleted"}${hasText ? "Query" : ""}`;
-  banner.innerHTML = `<span>${escapeHtml(fill(t(key), { q: state.cq.trim() }))}</span>
+  // One sentence per active narrowing, so a new dimension adds a sentence instead of multiplying the existing texts.
+  const sentences = [];
+  if (state.kind !== "all" || hasText) {
+    const key =
+      state.kind === "all"
+        ? "cv.filterQuery"
+        : `cv.filter${state.kind === "edited" ? "Edited" : "Deleted"}${hasText ? "Query" : ""}`;
+    sentences.push(fill(t(key), { q: state.cq.trim() }));
+  }
+  if (state.files.length > 0) {
+    const key = sentences.length ? "cv.filterFileAlso" : "cv.filterFile";
+    sentences.push(fill(t(key), { types: describeFileKinds(state.files, t) }));
+  }
+  banner.innerHTML = `<span>${escapeHtml(sentences.join(" "))}</span>
     <button type="button" class="cv-banner__clear">${escapeHtml(t("cv.clearFilter"))}</button>`;
   banner
     .querySelector(".cv-banner__clear")
@@ -1435,6 +1461,15 @@ function onChatSearchInput(event) {
   chatSearchTimer = setTimeout(reloadConversation, SEARCH_DEBOUNCE_MS);
 }
 
+/** A kind was ticked or unticked.
+ *  Several ticks in a row make ONE request: the same short wait as typing in the search box. */
+function onFileKindToggled(kind) {
+  state.files = toggleFileKind(state.files, kind);
+  syncFileFilter(state.files);
+  clearTimeout(chatSearchTimer);
+  chatSearchTimer = setTimeout(reloadConversation, SEARCH_DEBOUNCE_MS);
+}
+
 /** "Show all messages": drop the narrowing and go back to the newest end. */
 function clearFilters() {
   resetFilters();
@@ -1443,6 +1478,7 @@ function clearFilters() {
   );
   if (input) input.value = "";
   syncKindButtons();
+  syncFileFilter(state.files);
   reloadConversation();
 }
 
