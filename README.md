@@ -11,8 +11,8 @@ been archived.
 
 **Phase 1 (userbot):** all chat types, PostgreSQL storage (text first; files since 3.2.0).
 **Phase 2 (web UI):** read-only REST API + installable PWA - Chats, Messages,
-Deleted, Stats, and Health views, backfill for historical messages, a
-per-view chat filter, EN/UK language support, and light/dark themes.
+Deleted and Stats views, a Settings hub (with the account's status strip),
+backfill for historical messages, a per-view chat filter, EN/UK language support, and light/dark themes.
 
 > **Status:** PostgreSQL is the storage layer (SQLAlchemy Core + Alembic
 > migrations), replacing the SQLite-based storage from
@@ -330,13 +330,14 @@ televault/
 │   │   │   ├── dismissed-dialog.js # "Show dismissed" window of Settings -> Files
 │   │   │   ├── dom.js
 │   │   │   ├── errors.js
+│   │   │   ├── health-strip.js  # The status strip at the top of Settings (the former Health tab)
 │   │   │   ├── media-view.js    # Files in the chat view: boxes, players, names, notes about files that were not saved
 │   │   │   ├── pagination.js
 │   │   │   └── router.js        # Hash routes of the chat view (#/chats/<id>[/m/<messageId>]), ids only
 │   │   ├── views/              # One controller per nav tab
 │   │   │   ├── backfill.js
 │   │   │   ├── chat-view.js     # Chats tab: panel (chats / messages / deleted + search) and the read-only conversation
-│   │   │   ├── health.js
+│   │   │   ├── settings.js      # Settings hub: status strip, grouped tiles, pop-up sections
 │   │   │   └── stats.js
 │   │   ├── app.js              # Entry point, loaded as an ES module - routes between views
 │   │   ├── archiver-toggle.js   # Start/stop control + status polling, shared by the nav rail and Backfill page
@@ -421,9 +422,11 @@ A few things worth checking on periodically once this is deployed and running lo
   part of, for personal use. It doesn't automate sending, scrape public
   content, or interact with other accounts - it stays well within the
   acceptable personal-use boundary.
-- **Media messages** (photos, stickers, voice notes) are silently skipped in
-  Phase 1. The log will show a `DEBUG` line for each skipped message if you
-  set `LOG_LEVEL=DEBUG` in `.env`.
+- **Stickers, GIFs and animated emoji are not archived** - neither as a file nor as
+  text. A message with no text and no storable file (a sticker on its own) leaves
+  no row at all, so nothing of it survives if it is deleted. Photos, videos, voice
+  messages, audio and documents are stored (Settings -> Files); a skipped message
+  logs a `DEBUG` line if you set `LOG_LEVEL=DEBUG` in `.env`.
 - **Everything is per-account.** `/api/chats`, `/messages`, `/deleted`, `/stats`, `/health` and the
   `/api/telethon/*` and `/api/backfill/*` controls each act on the calling account's own archive (see
   `api/dependencies.py`'s `get_archive_connection()`), Telegram session, worker processes, heartbeat and status

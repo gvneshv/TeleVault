@@ -9,6 +9,18 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed - Settings is a hub of grouped tiles; Health moved into it; Admin has two columns
+
+**Settings.** The tab was one tall column of cards of different widths. It is now a **status strip** (the former Health tab) above three themed groups of tiles: *Telegram* (connection & archive, devices), *What is archived* (chats not archived, ignore rules, files) and *Storage & cleanup* (automatic cleanup, delete all stored data - the one dangerous tile keeps a red border). Each tile shows a one-line live summary (e.g. "3 active", "Off"). A tile opens its card in a **pop-up** on a wide screen and as a **full-screen page with a back arrow** on a phone (the same markup; CSS decides). The cards themselves, their handlers and their behaviour are unchanged. Escape, the x, a click outside, and the browser's Back button all close the pop-up; the Back button works through one history entry per open pop-up (`pushState`, same address, so the chat view's hash routes are untouched), and a confirmation dialog opened from a pop-up sits above it and takes Escape first. "Telegram connection & archive" stays a link to the `telegram-setup.html` wizard (QR polling, code, 2FA password): moving a multi-step login into a pop-up carries the most risk for the least gain. The future auto-read setting will be one more tile.
+
+**Health tab removed.** It showed four lines on an otherwise empty page. Its content (database readable, Telegram session found/ended, archived message count, the relink and create-archive messages) is now the strip, built by the new `web/js/lib/health-strip.js` and refreshed every 30 s while Settings is visible and on every return to the tab, as before. `web/js/views/health.js` is deleted. No API change.
+
+**Admin.** On a screen wider than about 1000 px the Users and Invites cards sit side by side; below that they stack as before.
+
+**Docs.** The README said photos, stickers and voice notes were skipped; corrected: stickers, GIFs and animated emoji are not stored at all (a sticker-only message leaves no row), while photos, video, voice, audio and documents are.
+
+**Upgrading:** reload the page once (cache v80; `js/lib/health-strip.js` added, `js/views/health.js` removed). Delete `web/js/views/health.js` from the repository.
+
 ### Added - chat view: show only messages with a certain kind of file
 
 A new **File type** dropdown in the chat's tools row (next to All / Edited / Deleted and the search box) holds five tick boxes: Photos, Videos, Voice messages, Audio and Files (documents). Tick one or several and the conversation shows only the messages whose file is ANY of them (a message has one file at most). It narrows the same window as the other filters, so it **combines** with All / Edited / Deleted and the search (for example: deleted photos), scrolling, "Jump to date" and "Show in context" keep working inside it, and "Show all messages" clears it with the rest. A message counts by the kind of its file whatever the file's state: a "Photo - waiting to be saved" placeholder is still a photo message. Only the file a message has now counts; an earlier file that an edit replaced is not matched. Ticking several boxes in a row makes one request, after the same short pause as typing in the search box. The banner above the list gains a sentence ("File type: Photos, Videos.") instead of a new text per combination.

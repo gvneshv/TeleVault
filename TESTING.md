@@ -165,7 +165,12 @@ Needs the web UI, an archive that holds a chat, and a real archiver for the owne
 | Open a chat from a search hit / "Show in context" | The whole row of that message glows, pulses slowly about three times and fades within ~6 s. With the system "reduce motion" setting on: a steady glow, no blinking. Looks right in light and dark themes. |
 | Start the archiver | The button's icon changes from the closed box with an x to the open box (green). Stop it: back again. |
 | Look at the bottom of the rail, expanded and collapsed | Archiver, then theme + language, then Log out last on its own row (with its words when expanded on a desktop screen). On a phone the controls stay one icon row. |
-| Open Stats and Health and leave them open | They update by themselves (Health about every 30 s, Stats about every minute) without flicker; switch to another tab and no requests are sent for them. |
+| Open Stats and Settings and leave them open | They update by themselves (the Settings status strip about every 30 s, Stats about every minute) without flicker; switch to another tab and no requests are sent for them. |
+| Open Settings on a wide screen | A status strip (badge, checks in a row, Refresh) above three groups of tiles: Telegram, What is archived, Storage & cleanup. There is no Health tab in the rail. |
+| Click a tile (e.g. Files) on a wide screen | A pop-up opens over a dimmed page with the section's title and an x; Escape, the x, or a click on the dimmed area closes it; the browser Back button closes it too and stays on Settings. |
+| Click "Delete all stored data", then its button | The confirmation dialog sits on top of the pop-up; Escape closes only the dialog, the pop-up stays. |
+| Do the same on a phone (< 640 px) | Tiles stack in one column; a section opens as a full page with a back arrow (no x); the back arrow and the phone's Back gesture return to the tiles. |
+| Open Admin on a screen wider than ~1000 px | Users on the left and Invites on the right, side by side; narrower than that they stack. |
 | Open a wrong address (404) | The folder is upright (taller than wide), not squashed, in both themes. |
 
 ### C7. Per-account workers - `telethon.py`/`backfill.py`
@@ -196,7 +201,7 @@ Needs the web UI, an archive that holds a chat, and a real archiver for the owne
 | Click "Log out" | Redirects to `/login.html`; pressing Back afterward bounces straight back to `/login.html` (doesn't show stale app content). |
 | Register with an invite token | Auto-redirects to `/index.html` on success (no separate login step needed). |
 | Hard-reload (`Ctrl+Shift+R`) with the OS or saved theme set to dark, then to light | The theme icon matches the theme immediately (moon in dark, sun in light) - before any click. |
-| Open the health panel on an account with nothing set up | A red **No** badge in front of "Telegram session found" (and of the database row, if that check fails); rows that pass carry a green **✓**. Switch the language to Ukrainian: the badges read **Ні** / the ✓ is announced as **Так**. |
+| Open Settings (the status strip at the top) on an account with nothing set up | A red **No** badge in front of "Telegram session found" (and of the database row, if that check fails); rows that pass carry a green **✓**. Switch the language to Ukrainian: the badges read **Ні** / the ✓ is announced as **Так**. |
 | Telegram linked, no archive database yet: click the archiver button, then open Backfill and start one | Both alerts say "Your archive database hasn't been created yet." with a **Create archive database** link to the setup page (Ukrainian: "Базу даних вашого архіву ще не створено." / "Створити базу даних архіву"). Chats/Messages/Deleted/Stats/Health show the same text with the same link. Nothing mentions linking Telegram. |
 | Setup page with Telegram linked and the archive created | The green "all set" banner has a gap below it, the same size as the gap between the two cards under it. |
 | Setup page, link step | The filled **Link with a QR code** button comes first, then an "or" line, then the phone-number form with a plain (not filled) **Send code** button. A failed attempt shows its error at the top of the step. |
