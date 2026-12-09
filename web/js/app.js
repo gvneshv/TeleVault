@@ -11,13 +11,18 @@
  * The chat view (views/chat-view.js) is the landing view: initChatView() is called once below, on DOMContentLoaded.
  * The other views export an init() called lazily below, the first time their tab is opened.
  *
- * Switching BACK to a data tab (chats, stats, health) re-fetches it quietly (each view's refresh*View(), see lib/refresh.js),
+ * Switching BACK to a data tab (chats, stats, and Settings for its status strip) re-fetches it quietly (each view's refresh*View(), see lib/refresh.js),
  * so what the live archiver stored in the meantime shows up without a page reload.
- * The Chats tab ALSO refreshes itself every few seconds while it is visible (chat-view.js, LIVE_REFRESH_MS), through the same function and under the same rule:
- * it redraws only when the server's answer differs, and keeps the scroll position - a list that rewrites itself while someone is reading it would be worse than none.
- * Stats (every 60 s) and Health (every 30 s) refresh themselves the same way while their tab is visible (startAutoRefresh below).
+ * The Chats tab ALSO refreshes itself every few seconds while it is visible (chat-view.js, LIVE_REFRESH_MS),
+ * through the same function and under the same rule:
+ * it redraws only when the server's answer differs, and keeps the scroll position -
+ * a list that rewrites itself while someone is reading it would be worse than none.
+ * Stats (every 60 s, startAutoRefresh below) and the Settings status strip (every 30 s, in views/settings.js)
+ * refresh themselves the same way while their tab is visible.
+ * (The Health tab was folded into that strip: it was four lines on an otherwise empty page.)
  * The Admin tab is the exception to both:
- * its nav button, its section, AND its module (views/admin.js, loaded via dynamic import()) only come into existence for the admin account - see mountAdminTab() below.
+ * its nav button, its section, AND its module (views/admin.js, loaded via dynamic import()) only come into existence for the admin account -
+ * see mountAdminTab() below.
  *
  * The nav rail can be collapsed to icons (initNavCollapse below); that choice is remembered per browser.
  *
@@ -30,9 +35,8 @@
 import { initChatView, refreshChatView } from "./views/chat-view.js";
 import "./archiver-toggle.js";
 import { initStatsView, refreshStatsView } from "./views/stats.js";
-import { initHealthView, refreshHealthView } from "./views/health.js";
 import { initBackfillView } from "./views/backfill.js";
-import { initSettingsView } from "./views/settings.js";
+import { initSettingsView, refreshSettingsView } from "./views/settings.js";
 import { t } from "./i18n.js";
 import { logout, isAdmin, fetchCurrentUser } from "./lib/auth.js";
 import { renderIcons, setIcon } from "./lib/icons.js";
@@ -42,13 +46,13 @@ import { parseChatRoute } from "./lib/router.js";
 const VIEW_REFRESHERS = {
   chats: refreshChatView,
   stats: refreshStatsView,
-  health: refreshHealthView,
+  settings: refreshSettingsView,
 };
 
 // Tabs that also re-fetch on a timer while they are the visible tab.
 // Only the data tabs; the same quiet refresh as a revisit, so a view redraws only if its data changed.
 // Intervals are long on purpose: these are overview pages, not live feeds (the Chats tab has its own, faster loop in chat-view.js).
-const AUTO_REFRESH_MS = { stats: 60000, health: 30000 };
+const AUTO_REFRESH_MS = { stats: 60000 };
 
 /** Start the timers above. Each tick is skipped while the page is hidden or another tab is showing, so a background tab makes no requests. */
 function startAutoRefresh() {
@@ -86,7 +90,8 @@ function writeNavCollapsed(collapsed) {
  * Wire the rail's collapse/expand button.
  *
  * State lives in one place, data-nav="collapsed" on .app-shell (the CSS reads it); the button's icon,
- * its aria-expanded and its label/tooltip are all derived from it by applyNavState(), which also re-runs on a language change so the words follow the app language.
+ * its aria-expanded and its label/tooltip are all derived from it by applyNavState(),
+ * which also re-runs on a language change so the words follow the app language.
  * The button names the ACTION ("Collapse the sidebar" while expanded), the usual convention for a toggle whose icon changes with its state;
  * aria-expanded carries the state itself.
  */
@@ -129,7 +134,7 @@ function wasReloaded() {
 
 // The tabs worth coming back to after a reload.
 // "admin" is left out: its tab is added after the account is known, so it cannot be shown yet.
-const RESTORABLE_VIEWS = ["chats", "stats", "health", "backfill", "settings"];
+const RESTORABLE_VIEWS = ["chats", "stats", "backfill", "settings"];
 const VIEW_KEY = "televault:view";
 
 /** Remember the open tab for this browser tab only (sessionStorage), so a reload can come back to it.
@@ -185,7 +190,6 @@ document.addEventListener("DOMContentLoaded", () => {
     // Views other than the landing "chats" tab don't self-initialize on DOMContentLoaded (no point fetching data for a hidden tab).
     // Each exports an init() that's safe to call more than once - the view itself guards against re-initializing.
     if (viewName === "stats") initStatsView();
-    if (viewName === "health") initHealthView();
     if (viewName === "backfill") initBackfillView();
     // After the init calls above, and only on a revisit: on a first open init() has just started the first fetch and a second one would be wasted.
     // Clicking the tab you are already on counts as a revisit too, which doubles as a cheap manual refresh.

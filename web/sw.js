@@ -138,9 +138,11 @@
  * no file added or removed.
  * v79 (chat view: "File type" dropdown): ADDED js/lib/file-filter.js (in SHELL_FILES below);
  * changed js/views/chat-view.js, css/base.css and i18n/{en,uk}.js.
+ * v80 (Settings hub, Health folded in): ADDED js/lib/health-strip.js; REMOVED js/views/health.js (the Health tab is gone);
+ * changed js/views/settings.js, js/app.js, index.html, css/base.css and i18n/{en,uk}.js.
  */
 
-const CACHE_NAME = "televault-shell-v79";
+const CACHE_NAME = "televault-shell-v80";
 const SHELL_FILES = [
   "/",
   "/index.html",
@@ -171,6 +173,7 @@ const SHELL_FILES = [
   "/js/lib/scroll-hold.js",
   "/js/lib/call-labels.js",
   "/js/lib/file-filter.js",
+  "/js/lib/health-strip.js",
   "/js/lib/curve-loader.js",
   "/js/lib/router.js",
   "/js/archiver-toggle.js",
@@ -178,7 +181,6 @@ const SHELL_FILES = [
   "/js/app.js",
   "/js/views/chat-view.js",
   "/js/views/stats.js",
-  "/js/views/health.js",
   "/js/views/backfill.js",
   "/js/views/settings.js",
   "/js/views/telegram-setup.js",

@@ -1,28 +1,38 @@
 /**
  * Settings view.
  *
- * Four cards:
- *   1. A link out to the dedicated telegram-setup.html page (see that file's own module docstring for why the Telegram/archive wizard lives there instead of here).
+ * A hub, not a column of cards.
+ * The top is a status strip (the former Health tab, lib/health-strip.js);
+ * below it, tiles in three themed groups (Telegram / What is archived / Storage & cleanup).
+ * A tile opens its card in a pop-up, which is a full-screen page on a phone - see SHEETS below.
+ * The tab's sections, in the order the cards were built:
+ *   1. A link out to the dedicated telegram-setup.html page
+ *      (see that file's own module docstring for why the Telegram/archive wizard lives there instead of here).
  *   2. "Chats not archived": the ingestion blocklist (api/routes/ingest.py, policy in handlers/ingest_filter.py) -
  *      pick an already-archived chat to stop archiving it, or take one off the list.
  *      It is a cheap database read, so unlike the devices card it loads as soon as the tab opens.
  *      Only chats the archive already knows are offered: a new chat is always archived until you block it here.
- *   3. "Ignore rules": message ignore rules (api/routes/ingest.py, policy in handlers/ingest_filter.py) - a phrase, and either every chat or the chats ticked in the form.
+ *   3. "Ignore rules": message ignore rules (api/routes/ingest.py, policy in handlers/ingest_filter.py) -
+ *      a phrase, and either every chat or the chats ticked in the form.
  *      A message whose TEXT contains the phrase (ignoring case; plain substring, never a regex; captions are not matched) is no longer archived.
  *      Only future messages are affected.
  *      Loads with the tab like the blocklist card.
  *      The form's own state (what was typed, ticked, filtered) lives in settingsViewState so a re-render does not reset it;
- *      typing, ticking and filtering update the page directly instead of re-rendering, so focus and the scroll position of the chat list are never lost mid-edit.
+ *      typing, ticking and filtering update the page directly instead of re-rendering,
+ *      so focus and the scroll position of the chat list are never lost mid-edit.
  *      The size limits come from the server's response (max_length, max_chats, max_count) - nothing here repeats utils/validation.py's numbers.
- *   3b. "Automatic cleanup" (retention policy, api/routes/archive.py, applied by retention.py inside the archiver): delete archived messages older than N months.
+ *   3b. "Automatic cleanup" (retention policy, api/routes/archive.py, applied by retention.py inside the archiver):
+ *      delete archived messages older than N months.
  *      Irreversible, so the card never lets a number be saved blind: "Preview" asks the server how many messages WOULD go (nothing is deleted),
  *      only then can the policy be switched on, and the previewed count is sent back as the confirmation (the server counts again and refuses a stale one).
  *      Changing the months or the checkbox throws the preview away.
  *      Off by default; messages deleted in Telegram are kept unless the owner unticks the box.
- *   3c. "Files" (file-type policy, api/routes/media.py): which of photo / video / voice / audio / document are stored at all, and whether the message text is kept.
+ *   3c. "Files" (file-type policy, api/routes/media.py):
+ *      which of photo / video / voice / audio / document are stored at all, and whether the message text is kept.
  *      One account-wide choice for the live archiver and every backfill; everything on by default.
  *      A type that is off is still recorded, just not downloaded.
- *      Plain checkboxes plus one Save button (a click on a box changes nothing by itself); the server answers with how many waiting files the change re-sorted.
+ *      Plain checkboxes plus one Save button (a click on a box changes nothing by itself);
+ *      the server answers with how many waiting files the change re-sorted.
  *   4. "Telegram devices": the account's Telegram sessions (the same list as Telegram's own Settings -> Devices)
  *      with buttons to end one device or every device except TeleVault's own.
  *      Every link creates a new Telegram session and nothing used to end the old ones, so they piled up.
@@ -46,9 +56,17 @@ import { archiveFixLink } from "../lib/archive-error.js";
 import { showAlert, showConfirm, showTypedConfirm } from "../lib/dialog.js";
 import { showDismissedDialog } from "../lib/dismissed-dialog.js";
 import { chatDisplayName, fetchDisplayNames } from "../lib/display-names.js";
+import { fetchHealth, renderHealthStrip } from "../lib/health-strip.js";
+import { isUnchanged } from "../lib/refresh.js";
+import { renderIcons } from "../lib/icons.js";
 
 const settingsViewState = {
   initialized: false,
+  // The key of the section open in the pop-up (a SHEETS key), or null for the bare hub.
+  // Kept here, not in the DOM, because renderRoot() redraws the whole page from state on every load and every action.
+  sheet: null,
+  // The status strip's last answer: {type: "loading"} | {type: "error", message} | {type: "data", data}.
+  health: { type: "loading" },
   blocklist: {
     // null = not loaded (yet, or the load failed - see `error`), otherwise the rules from GET /api/ingest/blocklist.
     items: null,
@@ -118,7 +136,8 @@ const settingsViewState = {
     fix: null,
   },
   files: {
-    // null = not loaded (yet, or the load failed - see `error`), otherwise the answer of GET /api/media/policy ({photo, video, voice, audio, document, text}).
+    // null = not loaded (yet, or the load failed - see `error`),
+    // otherwise the answer of GET /api/media/policy ({photo, video, voice, audio, document, text}).
     policy: null,
     loading: false,
     busy: false,
@@ -403,27 +422,267 @@ function renderBlocklistCard() {
   `;
 }
 
+/**
+ * The sections of the hub.
+ *
+ * Settings used to be one tall column of cards of different widths.
+ * It is now a hub of tiles grouped by theme; each tile opens its card in a pop-up (a full-screen page on a phone, see .settings-sheet in base.css).
+ * The cards themselves (their markup, state and handlers) are unchanged: the open one is simply drawn inside the sheet.
+ * Only the OPEN section is rendered and wired, so a closed card costs nothing and can never act on elements that are not there.
+ *
+ * `summary()` is the one line under a tile's title, built from state the card already loads (it is "" until that state arrives).
+ */
+const SHEETS = {
+  devices: {
+    title: "settings.devicesTitle",
+    render: () => renderDevicesCard(),
+    attach: (root) => attachDevicesHandlers(root),
+    // The device list is deliberately not loaded with the page (see the module docstring), so there is nothing live to summarise.
+    summary: () => t("settings.tileDevices"),
+  },
+  blocklist: {
+    title: "settings.blocklistTitle",
+    render: () => renderBlocklistCard(),
+    attach: (root) => attachBlocklistHandlers(root),
+    summary: () => {
+      const items = settingsViewState.blocklist.items;
+      if (items === null) return "";
+      return items.length === 0
+        ? t("settings.tileNone")
+        : t("settings.tileBlocklist").replace("{n}", String(items.length));
+    },
+  },
+  ignore: {
+    title: "settings.ignoreTitle",
+    render: () => renderIgnoreCard(),
+    attach: (root) => attachIgnoreHandlers(root),
+    summary: () => {
+      const items = settingsViewState.ignore.items;
+      if (items === null) return "";
+      return items.length === 0
+        ? t("settings.tileNone")
+        : t("settings.tileIgnore").replace("{n}", String(items.length));
+    },
+  },
+  files: {
+    title: "settings.filesTitle",
+    render: () => renderFilesCard(),
+    attach: (root) => attachFilesHandlers(root),
+    summary: () => {
+      const policy = settingsViewState.files.policy;
+      if (policy === null) return "";
+      const on = FILE_KINDS.filter((k) => policy[k] ?? true).length;
+      return t("settings.tileFiles")
+        .replace("{n}", String(on))
+        .replace("{total}", String(FILE_KINDS.length));
+    },
+  },
+  retention: {
+    title: "settings.retentionTitle",
+    render: () => renderRetentionCard(),
+    attach: (root) => attachRetentionHandlers(root),
+    summary: () =>
+      settingsViewState.retention.policy === null ? "" : retentionStatusText(),
+  },
+  data: {
+    title: "settings.dataTitle",
+    render: () => renderDataCard(),
+    attach: (root) => attachDataHandlers(root),
+    summary: () => t("settings.tileData"),
+    danger: true,
+  },
+};
+
+/** The hub's layout: groups of tiles, in reading order. "connection" is not a sheet: it leads to the telegram-setup.html wizard (see renderTile). */
+const SETTINGS_GROUPS = [
+  { title: "settings.groupTelegram", tiles: ["connection", "devices"] },
+  { title: "settings.groupArchived", tiles: ["blocklist", "ignore", "files"] },
+  { title: "settings.groupStorage", tiles: ["retention", "data"] },
+];
+
+/** One line for the Telegram-connection tile, from the status strip's data ("" until it has arrived). */
+function connectionSummary() {
+  const h = settingsViewState.health;
+  if (h.type !== "data") return t("settings.telegramCardLink");
+  if (h.data.session_ended) return t("health.sessionEnded");
+  return h.data.session_exists
+    ? t("settings.tileLinked")
+    : t("settings.tileNotLinked");
+}
+
+function renderTile(key) {
+  if (key === "connection") {
+    // A plain link: the wizard (QR polling, code, 2FA password) is a page of its own with its own sign-in gate, see telegram-setup.html.
+    return `
+      <a class="settings-tile" href="/telegram-setup.html">
+        <span class="settings-tile__title">${t("settings.telegramCardTitle")}</span>
+        <span class="settings-tile__summary">${escapeHtml(connectionSummary())}</span>
+      </a>`;
+  }
+  const sheet = SHEETS[key];
+  const summary = sheet.summary();
+  return `
+    <button type="button" class="settings-tile${sheet.danger ? " settings-tile--danger" : ""}" data-sheet="${key}" aria-haspopup="dialog">
+      <span class="settings-tile__title">${t(sheet.title)}</span>
+      <span class="settings-tile__summary">${escapeHtml(summary)}</span>
+    </button>`;
+}
+
+/** The open section, as a pop-up (a full-screen page on a phone: CSS decides, the markup is the same). */
+function renderSheet() {
+  const key = settingsViewState.sheet;
+  if (key === null || !SHEETS[key]) return "";
+  const sheet = SHEETS[key];
+  return `
+    <div class="settings-sheet" id="settings-sheet" data-sheet-key="${key}">
+      <div class="settings-sheet__panel" role="dialog" aria-modal="true" aria-labelledby="settings-sheet-title">
+        <header class="settings-sheet__head">
+          <button type="button" class="settings-sheet__back" data-sheet-close aria-label="${escapeHtml(t("settings.sheetClose"))}"><span class="nav-icon" data-icon="back"></span></button>
+          <h2 id="settings-sheet-title">${t(sheet.title)}</h2>
+          <button type="button" class="settings-sheet__close" data-sheet-close aria-label="${escapeHtml(t("settings.sheetClose"))}">×</button>
+        </header>
+        <div class="settings-sheet__body">${sheet.render()}</div>
+      </div>
+    </div>`;
+}
+
 function renderRoot(root) {
+  // A redraw replaces the sheet's DOM, so its scroll position is carried over by hand
+  // (a finished request while someone is scrolled down a long list must not throw them back to the top).
+  const body = root.querySelector(".settings-sheet__body");
+  const scrollTop = body ? body.scrollTop : 0;
+
   root.innerHTML = `
-    <section class="settings-card">
-      <h2>${t("settings.telegramCardTitle")}</h2>
-      <p class="settings-help">${t("settings.telegramCardBody")}</p>
-      <a href="/telegram-setup.html" class="modal__btn modal__btn--primary">${t("settings.telegramCardLink")}</a>
-    </section>
-    ${renderBlocklistCard()}
-    ${renderIgnoreCard()}
-    ${renderRetentionCard()}
-    ${renderFilesCard()}
-    ${renderDataCard()}
-    ${renderDevicesCard()}
+    <div id="settings-status-slot">${renderHealthStrip(settingsViewState.health)}</div>
+    ${SETTINGS_GROUPS.map(
+      (group) => `
+      <section class="settings-group">
+        <h2 class="settings-group__title">${t(group.title)}</h2>
+        <div class="settings-tiles">${group.tiles.map(renderTile).join("")}</div>
+      </section>`,
+    ).join("")}
+    ${renderSheet()}
   `;
-  attachBlocklistHandlers(root);
-  attachIgnoreHandlers(root);
-  attachRetentionHandlers(root);
-  attachFilesHandlers(root);
-  attachDataHandlers(root);
-  attachDevicesHandlers(root);
+
+  const key = settingsViewState.sheet;
+  if (key !== null && SHEETS[key]) {
+    SHEETS[key].attach(root);
+    const newBody = root.querySelector(".settings-sheet__body");
+    if (newBody) newBody.scrollTop = scrollTop;
+  }
+  attachHubHandlers(root);
+  renderIcons(root);
   startCurveLoaders(root);
+}
+
+// ---------------------------------------------------------------------------
+// Hub: tiles, pop-up open/close, the status strip
+// ---------------------------------------------------------------------------
+
+/** The tile that opened the sheet, so closing it can give the focus back (the tile is redrawn, so it is found again by its key). */
+let lastOpenerKey = null;
+
+function attachHubHandlers(root) {
+  root
+    .querySelectorAll("[data-sheet]")
+    .forEach((tile) =>
+      tile.addEventListener("click", () => openSheet(root, tile.dataset.sheet)),
+    );
+  root
+    .querySelectorAll("[data-sheet-close]")
+    .forEach((btn) => btn.addEventListener("click", () => closeSheet(root)));
+  // A click on the dimmed area around the pop-up closes it; a click inside the panel never reaches this (target check).
+  root.querySelector("#settings-sheet")?.addEventListener("click", (e) => {
+    if (e.target === e.currentTarget) closeSheet(root);
+  });
+  root
+    .querySelector("#health-refresh")
+    ?.addEventListener("click", () => loadHealth(root));
+  if (settingsViewState.sheet !== null) {
+    // The first focus goes into the pop-up (the visible close/back button), but only when it was just opened, not on every redraw.
+    if (root.dataset.sheetFocus === "1") {
+      delete root.dataset.sheetFocus;
+      const visible = [
+        ...root.querySelectorAll(".settings-sheet__head button"),
+      ].find((b) => b.offsetParent !== null);
+      visible?.focus();
+    }
+  }
+}
+
+/**
+ * Open a section.
+ *
+ * Also adds a history entry (pushState, same URL - so the hash router of the chat view never notices),
+ * which is what makes the phone's Back button close the page instead of leaving Settings.
+ */
+function openSheet(root, key) {
+  if (!SHEETS[key]) return;
+  lastOpenerKey = key;
+  settingsViewState.sheet = key;
+  root.dataset.sheetFocus = "1";
+  try {
+    history.pushState({ tvSheet: key }, "");
+  } catch {
+    /* no History API access: the close buttons still work */
+  }
+  renderRoot(root);
+}
+
+/**
+ * Close the open section.
+ * Goes through history.back() when this sheet owns the latest history entry, so the entry is consumed instead of piling up;
+ * the popstate listener below then does the actual closing.
+ */
+function closeSheet(root) {
+  if (settingsViewState.sheet === null) return;
+  if (history.state?.tvSheet) {
+    history.back();
+    return;
+  }
+  hideSheet(root);
+}
+
+function hideSheet(root) {
+  settingsViewState.sheet = null;
+  renderRoot(root);
+  if (lastOpenerKey) {
+    root.querySelector(`[data-sheet="${lastOpenerKey}"]`)?.focus();
+    lastOpenerKey = null;
+  }
+}
+
+/** (Re)load the status strip. `quiet` = the timer/tab-switch refresh: keep what is shown while fetching and redraw only when the answer differs. */
+async function loadHealth(root, { quiet = false } = {}) {
+  const s = settingsViewState;
+  if (!quiet) {
+    s.health = { type: "loading" };
+    patchHealthStrip(root);
+  }
+  const result = await fetchHealth();
+  if (quiet) {
+    // A failed quiet refresh keeps the last good report (a network blip must not wipe it); an unchanged one needs no redraw.
+    if (result.type === "error" && s.health.type === "data") return;
+    if (isUnchanged(s.health, result.data)) return;
+  }
+  s.health = result;
+  patchHealthStrip(root);
+  // The Telegram tile's line comes from the same data.
+  root
+    .querySelector(
+      'a.settings-tile[href="/telegram-setup.html"] .settings-tile__summary',
+    )
+    ?.replaceChildren(document.createTextNode(connectionSummary()));
+}
+
+/** Swap just the strip, so a pop-up that is open (and its scroll, focus and typed text) is not redrawn by a health refresh. */
+function patchHealthStrip(root) {
+  const slot = root.querySelector("#settings-status-slot");
+  if (!slot) return;
+  slot.innerHTML = renderHealthStrip(settingsViewState.health);
+  slot
+    .querySelector("#health-refresh")
+    ?.addEventListener("click", () => loadHealth(root));
 }
 
 /** Put an error response into the blocklist card: translated, and with the "create your archive" link when that is what is missing. */
@@ -723,7 +982,8 @@ function renderIgnoreList() {
  *
  * What an edit does is the least obvious part of the feature and too long for the intro, so it sits behind a button instead.
  * The bubble is shown by CSS on hover and on keyboard focus; a click (the only way on a touch screen) pins it open, see attachIgnoreEditTip().
- * It is a plain button + aria-describedby, not a native title="", because a title cannot hold two paragraphs, is not reachable by touch or keyboard, and cannot be styled.
+ * It is a plain button + aria-describedby, not a native title="", because a title cannot hold two paragraphs,
+ * is not reachable by touch or keyboard, and cannot be styled.
  */
 function renderIgnoreEditTip() {
   return `
@@ -814,7 +1074,8 @@ function setIgnoreEditTip(open) {
  * Wire the "?" hint. Hover is pure CSS; everything else is here:
  *  - a click pins it open or closed (the only way on a touch screen);
  *  - keyboard focus opens it and leaving the button closes it.
- *    Only focus that matches :focus-visible counts, so a mouse click (which also focuses a button) is left to the click handler instead of being opened twice;
+ *    Only focus that matches :focus-visible counts,
+ *    so a mouse click (which also focuses a button) is left to the click handler instead of being opened twice;
  *  - Escape closes it, even while the pointer still hovers it (WCAG 1.4.13: a hint must be dismissible without moving the pointer).
  *    CSS alone cannot do that, because the focused button keeps matching :focus-visible after any key press,
  *    so Escape also sets .is-dismissed, which beats :hover until the pointer leaves;
@@ -989,7 +1250,8 @@ function attachIgnoreHandlers(root) {
  * Errors land in the card (describeSessionError: the archiver-is-running case gets its own wording) and never throw out of here.
  *
  * @param {HTMLElement} root
- * @param {{ method?: string, path?: string, busy?: string | null }} [opts] busy = what to mark as in progress (a device id, "others", or null for a plain load)
+ * @param {{ method?: string, path?: string, busy?: string | null }} [opts] busy = what to mark as in progress
+ * (a device id, "others", or null for a plain load)
  */
 async function callDevices(
   root,
@@ -1668,6 +1930,8 @@ async function loadFilesUsage(root, { quiet = false } = {}) {
 /** Redraw only the parts of the Files card that change by themselves (see loadFilesUsage).
  *  Falls back to a full draw when the card is not there yet. */
 function patchFilesCard(root) {
+  // The card exists only while its pop-up is open; a closed one has nothing to patch (and the tile's summary does not show usage).
+  if (settingsViewState.sheet !== "files") return;
   const usage = root.querySelector(".files-usage");
   const note = root.querySelector("#files-archiver");
   const html = renderFilesUsage();
@@ -1814,6 +2078,7 @@ function initSettingsView() {
   settingsViewState.initialized = true;
 
   renderRoot(root);
+  loadHealth(root);
   loadBlocklist(root);
   loadIgnoreRules(root);
   loadRetention(root);
@@ -1823,6 +2088,8 @@ function initSettingsView() {
   setInterval(() => {
     const s = settingsViewState.files;
     const visible = !document.hidden && !root.closest(".app-view")?.hidden;
+    // The status strip follows its own 30 s rhythm (the old Health tab's), whatever the Files card is busy with.
+    if (visible) loadHealth(root, { quiet: true });
     if (
       !visible ||
       s.policy === null ||
@@ -1837,7 +2104,34 @@ function initSettingsView() {
   }, FILES_REFRESH_MS);
 }
 
-export { initSettingsView };
+/**
+ * Called by app.js when the Settings tab is switched back to:
+ * the status strip is a live diagnostic, so it is re-read (quietly: it redraws only on a change).
+ * Also what the 30 s timer below calls while the tab is visible.
+ */
+function refreshSettingsView() {
+  const root = document.getElementById("settings-root");
+  if (!settingsViewState.initialized || !root) return;
+  loadHealth(root, { quiet: true });
+}
+
+export { initSettingsView, refreshSettingsView };
+
+// Back button / swipe-back: closes the pop-up (see openSheet).
+window.addEventListener("popstate", () => {
+  const root = document.getElementById("settings-root");
+  if (!settingsViewState.initialized || !root) return;
+  const open = history.state?.tvSheet ?? null;
+  if (open === null && settingsViewState.sheet !== null) hideSheet(root);
+});
+
+// Esc closes the pop-up, unless a confirmation dialog is on top of it (that one takes the key itself).
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || settingsViewState.sheet === null) return;
+  if (document.querySelector(".modal-overlay")) return;
+  const root = document.getElementById("settings-root");
+  if (root && !root.closest(".app-view")?.hidden) closeSheet(root);
+});
 
 // A chat was blocked or unblocked from the chat view while this page was already loaded: re-read the list instead of showing a stale one.
 // Skipped while a request of this page is in flight - that request reloads the list itself, and its own event would otherwise cause a pointless second load.

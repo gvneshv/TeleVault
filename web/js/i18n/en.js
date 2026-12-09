@@ -13,7 +13,6 @@ export const en = {
 
   "nav.chats": "Chats",
   "nav.stats": "Stats",
-  "nav.health": "Health",
   "nav.settings": "Settings",
   "nav.admin": "Admin",
   "nav.ariaLabel": "Main navigation",
@@ -291,9 +290,20 @@ export const en = {
   // Settings tab (web/js/views/settings.js) - lean by design, just links out to the dedicated Telegram/archive setup page below.
   // See that page's own keys (tgSetup.*) for everything else - this used to all live under settings.*,
   // moved out once Settings became its own page-with-a-link rather than the thing housing the wizard directly (see CHANGELOG for the reasoning).
+  // Settings hub (tiles + pop-up) - see SHEETS / SETTINGS_GROUPS in views/settings.js.
+  "settings.groupTelegram": "Telegram",
+  "settings.groupArchived": "What is archived",
+  "settings.groupStorage": "Storage & cleanup",
+  "settings.sheetClose": "Close",
+  "settings.tileLinked": "Linked",
+  "settings.tileNotLinked": "Not linked yet",
+  "settings.tileDevices": "Review and end sessions",
+  "settings.tileNone": "None yet",
+  "settings.tileBlocklist": "{n} not archived",
+  "settings.tileIgnore": "{n} active",
+  "settings.tileFiles": "{n} of {total} types saved",
+  "settings.tileData": "Permanent - read first",
   "settings.telegramCardTitle": "Telegram connection & archive",
-  "settings.telegramCardBody":
-    "Manage the Telegram account TeleVault archives, and the database it's stored in.",
   "settings.telegramCardLink": "Open Telegram setup",
   "settings.blocklistTitle": "Chats not archived",
   "settings.blocklistIntro":

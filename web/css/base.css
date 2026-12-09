@@ -111,7 +111,8 @@ input:focus-visible {
 }
 
 /* Theme/language controls - the same two elements #theme-toggle (theme.js) and #lang-select (i18n.js) already wire up on index.html;
-   both modules feature-detect the element with getElementById, so just having this markup on login.html/register.html is enough to make them work here too. */
+   both modules feature-detect the element with getElementById,
+   so just having this markup on login.html/register.html is enough to make them work here too. */
 .auth-page__controls {
   position: absolute;
   top: 16px;
@@ -643,7 +644,7 @@ Shared by the collapsed rail and the phone top bar below. */
   color: var(--color-ink-muted);
 }
 
-/* Self-fix link shown for archive_unattached only (lib/archive-error.js, web/js/views/health.js) - an ordinary inline link, not a button:
+/* Self-fix link shown for archive_unattached only (lib/archive-error.js, web/js/lib/health-strip.js) - an ordinary inline link, not a button:
    it's one option among "wait", "read the message", or "go fix it", not the primary action of whatever empty state or status message it's appended to. */
 .settings-fix-link {
   color: var(--color-focus);
@@ -1046,6 +1047,224 @@ Shared by the collapsed rail and the phone top bar below. */
   background: var(--color-bg-raised);
 }
 
+/* ---------------------------------------------------------------------
+   Settings hub (web/js/views/settings.js): status strip, tile groups, and the pop-up ("sheet") a tile opens.
+   The cards inside the sheet are the same .settings-card markup as before; the sheet only strips their frame.
+   ------------------------------------------------------------------- */
+
+#settings-root {
+  /* Tiles are fixed-size cards; on a very wide screen they should not spread into a thin, far-apart grid. */
+  max-width: 1100px;
+}
+
+/* The former Health tab: one compact bar - badge, the checks in a row, Refresh on the right.
+A message (session ended, archive missing) wraps onto its own line below. */
+.settings-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  padding: 12px 18px;
+  margin-bottom: 26px;
+  border-radius: var(--radius-md);
+  background: var(--color-bg-panel);
+  border: 1px solid var(--color-border);
+}
+
+.settings-status .health-check-list {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin: 0;
+}
+
+.settings-status .health-check--count {
+  font-size: 13.5px;
+}
+
+.settings-status .health-message-count {
+  margin: 0;
+}
+
+.settings-status .health-refresh-btn {
+  margin-left: auto;
+}
+
+.settings-status .health-archive-message {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.settings-group {
+  margin-bottom: 26px;
+}
+
+.settings-group__title {
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-ink-muted);
+}
+
+.settings-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px;
+}
+
+/* A tile is a <button> (opens a sheet) or an <a> (the Telegram setup page): one look for both. */
+.settings-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-height: 74px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-panel);
+  color: var(--color-ink);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.settings-tile:hover {
+  border-color: var(--color-ink-muted);
+}
+
+.settings-tile__title {
+  font-weight: 600;
+}
+
+.settings-tile__summary {
+  font-size: 13px;
+  color: var(--color-ink-muted);
+  min-height: 1.3em;
+}
+
+/* The one irreversible tile keeps the danger tone of its card. */
+.settings-tile--danger {
+  border-color: var(--color-seal);
+}
+
+/* The pop-up. z-index 90: above the app shell, below .modal-overlay (100), so a confirmation dialog opened from inside a sheet sits on top of it. */
+.settings-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.settings-sheet__panel {
+  display: flex;
+  flex-direction: column;
+  width: min(680px, 100%);
+  max-height: 100%;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-raised);
+}
+
+.settings-sheet__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.settings-sheet__head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 17px;
+}
+
+.settings-sheet__back,
+.settings-sheet__close {
+  padding: 2px 8px;
+  border: 0;
+  background: none;
+  color: var(--color-ink);
+  cursor: pointer;
+}
+
+.settings-sheet__close {
+  font-size: 26px;
+  line-height: 1;
+}
+
+/* The back arrow is for the phone page; the wide pop-up has its x on the right. */
+.settings-sheet__back {
+  display: none;
+}
+
+.settings-sheet__body {
+  overflow-y: auto;
+  padding: 16px 18px 20px;
+}
+
+/* The sheet supplies the frame and the title, so the card inside drops its own. */
+.settings-sheet .settings-card {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.settings-sheet .settings-card > h2 {
+  display: none;
+}
+
+/* On a phone the sheet is a whole page with a back arrow, not a floating panel. */
+@media (max-width: 640px) {
+  .settings-sheet {
+    padding: 0;
+    background: var(--color-bg);
+  }
+
+  .settings-sheet__panel {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .settings-sheet__back {
+    display: inline-flex;
+  }
+
+  .settings-sheet__close {
+    display: none;
+  }
+
+  .settings-tiles {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Admin tab: the users list and the invites form side by side on a wide screen (each is its own column); stacked below that, as before. */
+@media (min-width: 1000px) {
+  #admin-root {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+    align-items: start;
+  }
+
+  #admin-root .settings-card--admin {
+    max-width: none;
+    margin-bottom: 0;
+  }
+}
+
 /* Stats table scrolls horizontally rather than crushing columns on narrow viewports. */
 @media (max-width: 640px) {
   .stats-table-wrapper {
@@ -1054,7 +1273,8 @@ Shared by the collapsed rail and the phone top bar below. */
 }
 
 /* ---------------------------------------------------------------------
-   Setup page (telegram-setup.html) - a standalone page, same auth-gate pattern as index.html (see the Auth gate block above), not a tab inside the SPA shell.
+   Setup page (telegram-setup.html) - a standalone page, same auth-gate pattern as index.html (see the Auth gate block above),
+   not a tab inside the SPA shell.
    Reuses .auth-page__controls as-is for the theme/lang toggles (that class was never actually login/register-specific either)
    and .auth-card__wordmark / .auth-card__subtitle for the header, rather than duplicating them.
    ------------------------------------------------------------------- */
@@ -1085,7 +1305,8 @@ Shared by the collapsed rail and the phone top bar below. */
   margin-bottom: 8px;
 }
 
-/* Current username (telegram-setup.js) - same quiet, inert reminder as .app-nav__username (index.html's nav rail); see that rule's own comment for the full reasoning.
+/* Current username (telegram-setup.js) - same quiet, inert reminder as .app-nav__username (index.html's nav rail);
+   see that rule's own comment for the full reasoning.
    Centered and given its own small bottom margin here (rather than reusing .auth-card__subtitle's spacing)
    since it sits between the wordmark and the subtitle, not after both. */
 .setup-page__username {
@@ -1121,7 +1342,8 @@ Shared by the collapsed rail and the phone top bar below. */
   max-width: 420px;
   width: 100%;
   /* Same 20px gap .settings-card keeps below itself.
-     The banner sits INSIDE #telegram-setup-root next to those cards, where .setup-page's own flex gap does not reach, so without this it touched the Telegram card. */
+     The banner sits INSIDE #telegram-setup-root next to those cards, where .setup-page's own flex gap does not reach,
+     so without this it touched the Telegram card. */
   margin-bottom: 20px;
   padding: 16px 18px;
   border-radius: var(--radius-md);
@@ -1273,7 +1495,8 @@ Shared by the collapsed rail and the phone top bar below. */
 }
 
 /* Settings -> "Telegram devices": wider than a form card, since a row carries a name, a line of facts and a button. */
-/* The "delete all stored data" card: the same card, with the danger tone of .modal__btn--danger on its border so it reads as the one dangerous block of the page. */
+/* The "delete all stored data" card:
+   the same card, with the danger tone of .modal__btn--danger on its border so it reads as the one dangerous block of the page. */
 .settings-card--danger {
   border-color: var(--color-seal);
 }
@@ -1684,7 +1907,8 @@ currentColor, so it follows the theme. */
    Capping the box makes the bubble hug the picture. */
 .cv-media {
   margin: 4px 0;
-  /* A plain length, not min(100%, 420px): a percentage in a max-width cannot count while the bubble is still working out its own width, so the cap was ignored. */
+  /* A plain length, not min(100%, 420px):
+     a percentage in a max-width cannot count while the bubble is still working out its own width, so the cap was ignored. */
   max-width: 420px;
 }
 
@@ -1937,7 +2161,8 @@ currentColor, so it follows the theme. */
   font-weight: 600;
 }
 
-/* Same seal/danger pairing as .health-archive-message--urgent and .modal__btn--danger - a locked account is the one status in this list worth drawing the eye to. */
+/* Same seal/danger pairing as .health-archive-message--urgent and .modal__btn--danger -
+   a locked account is the one status in this list worth drawing the eye to. */
 .admin-user-row__locked-badge {
   border-color: var(--color-seal);
   color: var(--color-seal);
@@ -2001,7 +2226,8 @@ currentColor, so it follows the theme. */
   padding-top: 0;
 }
 
-/* Shown once, right after a successful create - see api/schemas/admin.py's AdminInviteOut docstring for why the token itself can never be shown again after this.
+/* Shown once, right after a successful create -
+   see api/schemas/admin.py's AdminInviteOut docstring for why the token itself can never be shown again after this.
    Seal-toned border, same as .modal__btn--danger,
    not because this is an error but because it's the one thing on this card the admin needs to notice and act on (copy it) before navigating away. */
 .admin-invite-result {
@@ -2551,7 +2777,8 @@ mark.legal-placeholder {
 
 /* The track used to be --color-border, which is the SAME colour as the fill in the dark theme (orange) and nearly the same in the light one,
    so the bar looked full at any progress.
-   It now has its own token (--color-track) plus a thin muted outline, because in the light theme the track is almost the page colour and would otherwise vanish. */
+   It now has its own token (--color-track) plus a thin muted outline,
+   because in the light theme the track is almost the page colour and would otherwise vanish. */
 .progress-bar {
   box-sizing: border-box;
   height: 10px;
@@ -2570,7 +2797,8 @@ mark.legal-placeholder {
 
 /* A light band sliding across the track while a run is going: the bar counts finished chats, so inside one long chat it does not move for minutes,
    and this (with the message counter under it) shows the run is alive.
-   The page redraws every poll, which would restart the animation; backfill.js sets a negative animation-delay from the clock so each redraw continues the phase. */
+   The page redraws every poll, which would restart the animation;
+   backfill.js sets a negative animation-delay from the clock so each redraw continues the phase. */
 .progress-bar {
   position: relative;
 }
@@ -2738,7 +2966,8 @@ mark.legal-placeholder {
    for the one outlined "Unlink Telegram" button (telegram-setup.js's linked step)
    that needs to read as more consequential than a plain .modal__btn without actually being a solid,
    attention-grabbing fill the way a destructive DELETE button often gets -
-   unlinking is confirmed via window.confirm() first and is reversible (relinking is one wizard pass away), so a quieter, outlined treatment fits better than red. */
+   unlinking is confirmed via window.confirm() first and is reversible (relinking is one wizard pass away),
+   so a quieter, outlined treatment fits better than red. */
 .modal__btn--danger {
   border-color: var(--color-seal);
   color: var(--color-seal);
@@ -3213,7 +3442,8 @@ mark.legal-placeholder {
   color: var(--color-ink-muted);
 }
 
-/* "Unread messages": a full-width band between two messages, drawn where the owner's Telegram reading position ends (see findUnreadStartId in views/chat-view.js).
+/* "Unread messages": a full-width band between two messages, drawn where the owner's Telegram reading position ends
+   (see findUnreadStartId in views/chat-view.js).
    Neutral on purpose - the red and indigo tints already mean deleted and edited. */
 .cv-unread {
   align-self: stretch;
@@ -3285,7 +3515,8 @@ mark.legal-placeholder {
 }
 
 /* The owner's own messages sit on the right with a blue-grey tint.
-   Listed BEFORE the deleted/edited rules so that "deleted" (seal tint) still wins on a bubble that is both: what the archive preserved matters more than who wrote it. */
+   Listed BEFORE the deleted/edited rules so that "deleted" (seal tint) still wins on a bubble that is both:
+   what the archive preserved matters more than who wrote it. */
 .cv-msg--own {
   align-self: flex-end;
   background: var(--color-own-bg);
@@ -3338,7 +3569,8 @@ mark.legal-placeholder {
   margin-bottom: 2px;
 }
 
-/* The time and, on the owner's own messages in a private chat, the check marks: one flex item, so the meta line's space-between keeps them together at the right. */
+/* The time and, on the owner's own messages in a private chat, the check marks:
+   one flex item, so the meta line's space-between keeps them together at the right. */
 .cv-msg__when {
   display: inline-flex;
   align-items: center;

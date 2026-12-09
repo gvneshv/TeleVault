@@ -9,7 +9,6 @@ export const uk = {
 
   "nav.chats": "Чати",
   "nav.stats": "Статистика",
-  "nav.health": "Стан системи",
   "nav.settings": "Налаштування",
   "nav.admin": "Адміністрування",
   "nav.ariaLabel": "Головна навігація",
@@ -288,9 +287,20 @@ export const uk = {
   "register.loginLink": "Увійти",
 
   // Settings tab (web/js/views/settings.js) - lean by design, just links out to the dedicated Telegram/archive setup page below.
+  // Хаб налаштувань (плитки + вікно) - див. SHEETS / SETTINGS_GROUPS у views/settings.js.
+  "settings.groupTelegram": "Telegram",
+  "settings.groupArchived": "Що архівується",
+  "settings.groupStorage": "Сховище й очищення",
+  "settings.sheetClose": "Закрити",
+  "settings.tileLinked": "Підключено",
+  "settings.tileNotLinked": "Ще не підключено",
+  "settings.tileDevices": "Переглянути й завершити сесії",
+  "settings.tileNone": "Поки немає",
+  "settings.tileBlocklist": "Не архівується: {n}",
+  "settings.tileIgnore": "Активних: {n}",
+  "settings.tileFiles": "Зберігається типів: {n} з {total}",
+  "settings.tileData": "Безповоротно - спершу прочитайте",
   "settings.telegramCardTitle": "Підключення Telegram і архів",
-  "settings.telegramCardBody":
-    "Керуйте акаунтом Telegram, який архівує TeleVault, і базою даних, де він зберігається.",
   "settings.telegramCardLink": "Відкрити налаштування Telegram",
   "settings.blocklistTitle": "Чати без архівування",
   "settings.blocklistIntro":

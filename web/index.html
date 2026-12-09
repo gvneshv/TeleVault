@@ -31,7 +31,8 @@
       <div class="app-nav__head">
         <a href="/index.html" class="app-nav__wordmark-link">
           <span class="app-nav__wordmark" data-i18n="app.wordmark">TeleVault</span>
-          <!-- Two-letter mark shown instead of the wordmark when the rail is collapsed (and on phones); decoration only, the wordmark above keeps the link's accessible name. -->
+          <!-- Two-letter mark shown instead of the wordmark when the rail is collapsed (and on phones);
+           decoration only, the wordmark above keeps the link's accessible name. -->
           <span class="app-nav__wordmark-short" aria-hidden="true">TV</span>
           <span id="admin-badge" class="info-badge" data-i18n="app.adminBadge" hidden>Admin</span>
         </a>
@@ -52,9 +53,6 @@
         </button></li>
         <li><button class="app-nav__link" data-view="stats" data-i18n-title="nav.stats">
           <span class="nav-icon" data-icon="stats"></span><span class="nav-label" data-i18n="nav.stats">Stats</span>
-        </button></li>
-        <li><button class="app-nav__link" data-view="health" data-i18n-title="nav.health">
-          <span class="nav-icon" data-icon="health"></span><span class="nav-label" data-i18n="nav.health">Health</span>
         </button></li>
         <li><button class="app-nav__link" data-view="backfill" data-i18n-title="nav.backfill">
           <span class="nav-icon" data-icon="backfill"></span><span class="nav-label" data-i18n="nav.backfill">Backfill</span>
@@ -132,12 +130,6 @@
         <h1 data-i18n="nav.stats">Stats</h1>
         <!-- Populated by js/views/stats.js -->
         <div id="stats-root"></div>
-      </section>
-
-      <section class="app-view" data-view="health" hidden>
-        <h1 data-i18n="nav.health">Health</h1>
-        <!-- Populated by js/views/health.js -->
-        <div id="health-root"></div>
       </section>
 
       <section class="app-view" data-view="backfill" hidden>
