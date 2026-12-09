@@ -31,14 +31,20 @@ from utils.validation import (
     TELEGRAM_CHAT_ID_MIN,
 )
 from utils.media_files import remove_media_files
-from db.queries import chats_have_unread_dismissal, dismiss_unread, purge_chat as purge_chat_data  # not `import db`: the older routes here name their connection parameter `db`
-from db.read_queries import get_chat, get_chats, get_chat_options, get_chat_messages, get_chat_window
+from db.queries import MEDIA_KINDS, chats_have_unread_dismissal, dismiss_unread, purge_chat as purge_chat_data  # not `import db`:
+# the older routes here name their connection parameter `db`
+from db.read_queries import chat_window_media_filter_ready, get_chat, get_chats, get_chat_options, get_chat_messages, get_chat_window
 from utils.security import DecodedAccessToken
 from utils.worker_paths import backfill_status_path
 
 router = APIRouter(tags=["chats"])
 
 # The chat id as it appears in the URL of the chat-view routes; bounded so an absurd value is a 422, not a numeric-overflow error from Postgres.
+# The kinds of file the window can be narrowed to.
+# Spelled out (the type checker and the OpenAPI schema need literals);
+# tests/api/test_chat_view_api.py checks that this stays equal to db.queries.MEDIA_KINDS.
+FileKind = Literal["photo", "video", "voice", "audio", "document"]
+
 _ChatId = Path(ge=TELEGRAM_CHAT_ID_MIN, le=TELEGRAM_CHAT_ID_MAX, description="Telegram chat id, as shown in the archive.")
 
 
@@ -217,6 +223,11 @@ def get_chat_window_route(
         max_length=SEARCH_QUERY_MAX_LENGTH,
         description="Only messages whose text contains this (case-insensitive, literal; % and _ search for themselves). Applies to every anchor.",
     ),
+    media: list[FileKind] = Query(
+        [],
+        max_length=len(MEDIA_KINDS),
+        description="Only messages whose file is one of these kinds (repeat the parameter: media=photo&media=video). Applies to every anchor.",
+    ),
     db: Connection = Depends(get_archive_connection),
 ) -> dict[str, Any]:
     """
@@ -225,12 +236,13 @@ def get_chat_window_route(
     At most ONE of `around`, `around_date`, `before`, `after` may be given (422 "too_many_anchors" otherwise).
     The cursors are internal message ids the client already holds from earlier responses - they carry no message text,
     so they can safely live in a URL such as `#/chats/<id>/m/<messageId>`.
-    `kind` and `q` narrow the conversation (a filtered view or an in-chat search) and combine with any one anchor - see db.read_queries.get_chat_window()
-    for how the anchor, a date jump and the cursors behave under a filter.
+    `kind`, `q` and `media` narrow the conversation (a filtered view, an in-chat search, a choice of file types) and combine with each other and with any one anchor -
+    see db.read_queries.get_chat_window() for how the anchor, a date jump and the cursors behave under a filter.
     Unlike the cursors, `q` IS message-derived text, so a client must keep it out of URLs and logs it controls
     (it travels in the query string of this GET, like the search of /api/messages).
     Errors: 404 "chat_not_found" for an unknown chat; 404 "message_not_found" when a cursor names a message that is not in THIS chat
-    (a message of another chat is deliberately indistinguishable from a message that does not exist).
+    (a message of another chat is deliberately indistinguishable from a message that does not exist);
+    409 "archive_outdated" when `media` is given for an archive that has not been migrated to hold files (migration c8a4e1f7b265).
 
     Read-only, like every GET here: the connection comes from get_archive_connection(), so a bug in this route cannot modify the archive.
     The reasoning behind keyset windows instead of page numbers is in db/read_queries.get_chat_window().
@@ -248,7 +260,18 @@ def get_chat_window_route(
             detail={"message": f"Chat {chat_id} not found.", "reason": "chat_not_found"},
         )
 
-    result = get_chat_window(db, chat_id, limit=limit, around=around, around_date=moment, before=before, after=after, kind=kind, q=q or None)
+    if media and not chat_window_media_filter_ready(db):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "Your archive database needs updating before messages can be filtered by file type. Run `python scripts/migrate_archives.py` - see RUNBOOK.md.",
+                "reason": "archive_outdated",
+            },
+        )
+
+    result = get_chat_window(
+        db, chat_id, limit=limit, around=around, around_date=moment, before=before, after=after, kind=kind, q=q or None, media=tuple(media)
+    )
     if result is None:
         raise HTTPException(
             status_code=404,

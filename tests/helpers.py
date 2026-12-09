@@ -57,13 +57,15 @@ from sqlalchemy.pool import NullPool
 T0 = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
 
 
-def seed_chat(conn, chat_id: int, name: str, chat_type: str = "private", messages=(), deleted=(), edited=None, self_id=None):
+def seed_chat(conn, chat_id: int, name: str, chat_type: str = "private", messages=(), deleted=(), edited=None, self_id=None, media=None):
     """
     Write one chat into an archive through the SAME functions the workers use (db/queries.py).
 
     messages: iterable of (tg_message_id, sender_id, text); dates are T0 + i minutes so ordering is predictable.
     deleted:  tg_message_ids to flag as deleted afterwards.
     edited:   {tg_message_id: new_text} applied afterwards.
+    media:    {tg_message_id: kind} - the message carries a file of that kind (a waiting `message_media` row, as the workers write it);
+              a kind written as "photo!" is a file that was NOT saved (status "skipped"), so tests can tell that the status does not matter.
     """
     import db.queries as q
 
@@ -71,7 +73,17 @@ def seed_chat(conn, chat_id: int, name: str, chat_type: str = "private", message
     for i, (tg_id, sender_id, text) in enumerate(messages):
         if sender_id is not None:
             q.upsert_sender(conn, sender_id=sender_id, username=f"user{sender_id}", first_name=f"User{sender_id}", last_name=None)
-        q.insert_message(conn, tg_message_id=tg_id, chat_id=chat_id, sender_id=sender_id, text=text, date=T0 + timedelta(minutes=i))
+        kind = (media or {}).get(tg_id)
+        q.insert_message(
+            conn,
+            tg_message_id=tg_id,
+            chat_id=chat_id,
+            sender_id=sender_id,
+            text=text,
+            date=T0 + timedelta(minutes=i),
+            media_kind=kind.rstrip("!") if kind else None,
+            media_skip=bool(kind and kind.endswith("!")),
+        )
     for tg_id, new_text in (edited or {}).items():
         q.record_edit(conn, tg_message_id=tg_id, chat_id=chat_id, new_text=new_text)
     for tg_id in deleted:

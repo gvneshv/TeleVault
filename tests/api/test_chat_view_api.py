@@ -352,6 +352,61 @@ class TestWindowFilters:
         assert window(client, mixed_world["bob"], 202, q="m2").status_code == 404
 
 
+@pytest.fixture
+def files_world(client, world):
+    """`world` plus Alice's chat 203: f1 text only, f2 photo, f3 video, f4 photo (not saved), f5 document, f6 text only."""
+    seed_archive_by_name(
+        world["archives"]["alice"],
+        chat_id=203,
+        name="alice-files",
+        messages=[(i, 11, f"f{i}") for i in range(1, 7)],
+        media={2: "photo", 3: "video", 4: "photo!", 5: "document"},
+    )
+    return world
+
+
+class TestWindowFileTypes:
+    def test_one_kind_narrows_the_conversation(self, client, files_world):
+        assert texts(window(client, files_world["alice"], 203, media="photo")) == ["f2", "f4"]
+
+    def test_the_parameter_can_be_repeated_and_means_any_of_them(self, client, files_world):
+        assert texts(window(client, files_world["alice"], 203, media=["video", "document"])) == ["f3", "f5"]
+        assert texts(window(client, files_world["alice"], 203, media=["photo", "photo"])) == ["f2", "f4"]
+
+    def test_no_parameter_means_no_narrowing(self, client, files_world):
+        assert len(texts(window(client, files_world["alice"], 203))) == 6
+
+    def test_it_combines_with_the_other_filters_and_an_anchor(self, client, files_world):
+        assert texts(window(client, files_world["alice"], 203, media="photo", q="f4")) == ["f4"]
+        anchor = message_id(files_world, "alice", 203, "f6")
+        resp = window(client, files_world["alice"], 203, media="document", around=anchor, limit=5)
+        assert resp.status_code == 200 and texts(resp) == ["f5", "f6"] and resp.json()["anchor_id"] == anchor
+
+    @pytest.mark.parametrize("value", ["", "PHOTO", "photo,video", "gif", "all", "1", "photo' OR '1'='1"])
+    def test_an_unknown_kind_is_a_client_error(self, client, files_world, value):
+        assert window(client, files_world["alice"], 203, media=value).status_code == 422
+
+    def test_the_number_of_kinds_is_bounded(self, client, files_world):
+        five = ["photo", "video", "voice", "audio", "document"]
+        assert window(client, files_world["alice"], 203, media=five).status_code == 200
+        assert window(client, files_world["alice"], 203, media=five + ["photo"]).status_code == 422
+
+    def test_it_stays_inside_the_account_and_the_chat(self, client, files_world):
+        assert window(client, files_world["bob"], 203, media="photo").status_code == 404
+        assert texts(window(client, files_world["alice"], 200, media="photo")) == []  # chat 200 has no files
+
+    def test_an_archive_that_is_not_migrated_gets_a_clear_409(self, client, files_world, monkeypatch):
+        monkeypatch.setattr(chats_routes, "chat_window_media_filter_ready", lambda conn: False)
+        resp = window(client, files_world["alice"], 203, media="photo")
+        assert resp.status_code == 409 and resp.json()["detail"]["reason"] == "archive_outdated"
+        assert window(client, files_world["alice"], 203).status_code == 200  # without the filter nothing changes
+
+    def test_the_route_offers_exactly_the_kinds_the_archive_knows(self):
+        from typing import get_args
+
+        assert set(get_args(chats_routes.FileKind)) == set(q.MEDIA_KINDS)
+
+
 class TestWindowAccess:
     def test_an_unknown_chat_is_a_404(self, client, world):
         resp = window(client, world["alice"], 999)

@@ -323,6 +323,97 @@ class TestWindowFilters:
         assert w == {"items": [], "has_older": False, "has_newer": False, "anchor_id": None}
 
 
+@pytest.fixture
+def files(archive):
+    """
+    Chat 1, one minute apart, oldest first (the kind of file in brackets):
+    t1  p1 [photo]  v1 [video]  p2 [photo, NOT saved]  d1 [document]  a1 [audio]  r1 [voice]  p3 [photo, deleted]  t2
+    Chat 2 holds one photo ("op"), to prove the filter stays inside the chat.
+    """
+    seed_chat(
+        archive.conn,
+        1,
+        "Files",
+        messages=[(1, 11, "t1"), (2, 11, "p1"), (3, 12, "v1"), (4, 11, "p2"), (5, 12, "d1"), (6, 11, "a1"), (7, 12, "r1"), (8, 11, "p3"), (9, 12, "t2")],
+        media={2: "photo", 3: "video", 4: "photo!", 5: "document", 6: "audio", 7: "voice", 8: "photo"},
+        deleted=[8],
+    )
+    seed_chat(archive.conn, 2, "Other", messages=[(1, 12, "op")], media={1: "photo"})
+    return archive.conn
+
+
+class TestWindowFileTypes:
+    """The "File type" dropdown: messages whose file is ANY of the given kinds, as one more narrowing of every read of the window."""
+
+    def test_one_kind_keeps_only_those_files_whatever_their_status(self, files):
+        w = rq.get_chat_window(files, 1, limit=10, media=["photo"])
+        assert w is not None and texts(w) == ["p1", "p2", "p3"]  # p2 was never saved and is still a photo message
+
+    def test_several_kinds_mean_any_of_them(self, files):
+        w = rq.get_chat_window(files, 1, limit=10, media=["video", "document", "voice"])
+        assert w is not None and texts(w) == ["v1", "d1", "r1"]
+
+    def test_the_order_of_the_kinds_and_repeats_make_no_difference(self, files):
+        one = rq.get_chat_window(files, 1, limit=10, media=["photo", "audio"])
+        assert one == rq.get_chat_window(files, 1, limit=10, media=["audio", "photo", "photo"])
+        assert one is not None and texts(one) == ["p1", "p2", "a1", "p3"]
+
+    def test_no_kinds_is_no_narrowing(self, files):
+        everything = rq.get_chat_window(files, 1, limit=20)
+        assert everything == rq.get_chat_window(files, 1, limit=20, media=()) == rq.get_chat_window(files, 1, limit=20, media=[])
+        assert everything is not None and len(everything["items"]) == 9
+
+    def test_it_combines_with_the_edited_deleted_switch_and_the_text_search(self, files):
+        deleted = rq.get_chat_window(files, 1, limit=10, kind="deleted", media=["photo"])
+        assert deleted is not None and texts(deleted) == ["p3"]  # deleted photos
+        searched = rq.get_chat_window(files, 1, limit=10, q="p", media=["photo", "video"])
+        assert searched is not None and texts(searched) == ["p1", "p2", "p3"]  # "v1" has no "p"
+        assert rq.get_chat_window(files, 1, limit=10, kind="edited", media=["photo"]) == {"items": [], "has_older": False, "has_newer": False, "anchor_id": None}
+
+    def test_it_never_reaches_into_another_chat(self, files):
+        w = rq.get_chat_window(files, 2, limit=10, media=["video"])
+        assert w is not None and w["items"] == []
+        mine = rq.get_chat_window(files, 1, limit=10, media=["photo"])
+        assert mine is not None and "op" not in texts(mine)
+
+    def test_scrolling_up_and_down_stays_inside_the_filter(self, files):
+        newest = rq.get_chat_window(files, 1, limit=2, media=["photo"])
+        assert newest is not None and texts(newest) == ["p2", "p3"] and newest["has_older"] is True
+        up = rq.get_chat_window(files, 1, limit=2, media=["photo"], before=mid(files, 1, "p2"))
+        assert up is not None and texts(up) == ["p1"] and (up["has_older"], up["has_newer"]) == (False, True)
+        down = rq.get_chat_window(files, 1, limit=5, media=["photo"], after=mid(files, 1, "p1"))
+        assert down is not None and texts(down) == ["p2", "p3"] and (down["has_older"], down["has_newer"]) == (True, False)
+
+    def test_the_anchor_is_always_shown_but_its_neighbours_are_filtered(self, files):
+        w = rq.get_chat_window(files, 1, limit=7, around=mid(files, 1, "t2"), media=["photo"])  # t2 has no file; limit 7 = three matches on the older side
+        assert w is not None and w["anchor_id"] == mid(files, 1, "t2") and texts(w) == ["p1", "p2", "p3", "t2"]
+
+    def test_a_date_jump_lands_on_the_first_matching_message_at_or_after_it(self, files):
+        w = rq.get_chat_window(files, 1, limit=3, around_date=T0 + timedelta(minutes=4), media=["audio", "voice"])  # d1's minute
+        assert w is not None and w["anchor_id"] == mid(files, 1, "a1")
+        past = rq.get_chat_window(files, 1, limit=3, around_date=T0 + timedelta(days=30), media=["video"])
+        assert past is not None and past["anchor_id"] == mid(files, 1, "v1")
+
+    def test_a_kind_nobody_sent_is_an_empty_window_not_an_error(self, files):
+        seed_chat(files, 3, "NoFiles", messages=[(1, 11, "x")])
+        assert rq.get_chat_window(files, 3, limit=10, media=["video"]) == {"items": [], "has_older": False, "has_newer": False, "anchor_id": None}
+
+    @pytest.mark.parametrize("bad", ["gif", "PHOTO", "", "photo,video", "photo') OR 1=1 --", "all"])
+    def test_an_unknown_kind_is_refused_before_it_reaches_the_sql(self, files, bad):
+        with pytest.raises(ValueError):
+            rq.get_chat_window(files, 1, limit=10, media=["photo", bad])
+
+    def test_every_kind_the_dropdown_offers_is_one_the_archive_knows(self):
+        from db.queries import MEDIA_KINDS
+
+        assert set(MEDIA_KINDS) == {"photo", "video", "voice", "audio", "document"}
+
+    def test_an_archive_without_message_media_says_so_instead_of_showing_everything(self, files, monkeypatch):
+        assert rq.chat_window_media_filter_ready(files) is True
+        monkeypatch.setattr(rq, "_message_media_ready", lambda conn: False)
+        assert rq.chat_window_media_filter_ready(files) is False
+
+
 # One entry per message-id anchor, spelled out (a **{param: id} spread would hide the keyword from the type checker).
 ANCHORS = {
     "around": lambda conn, message_id: rq.get_chat_window(conn, 1, limit=5, around=message_id),

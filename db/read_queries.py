@@ -17,6 +17,7 @@ returned as Python datetime objects
 """
 
 import re
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, Literal
 
@@ -26,6 +27,7 @@ from sqlalchemy.exc import ProgrammingError
 
 from db.connection import is_undefined_table_error
 from db.queries import (
+    MEDIA_KINDS,
     _message_media_ready,
     edit_tracking_ready,
     media_has_dismissed,
@@ -799,7 +801,16 @@ def _window_anchor(conn: Connection, chat_id: int, message_id: int) -> tuple[dat
 WindowKind = Literal["all", "edited", "deleted"]
 
 
-def _window_filter(kind: WindowKind, q: str | None) -> tuple[str, dict[str, Any]]:
+def chat_window_media_filter_ready(conn: Connection) -> bool:
+    """
+    Can the chat window be narrowed by the kind of a message's file?
+    False on an archive that predates `message_media` (migration c8a4e1f7b265),
+    where the route answers 409 "archive_outdated" instead of quietly showing every message as if the filter had matched them all.
+    """
+    return _message_media_ready(conn)
+
+
+def _window_filter(kind: WindowKind, q: str | None, media: Sequence[str] = ()) -> tuple[str, dict[str, Any]]:
     """
     The optional narrowing of a chat window as an SQL fragment ("" or " AND ...") plus its bind parameters.
 
@@ -809,6 +820,14 @@ def _window_filter(kind: WindowKind, q: str | None) -> tuple[str, dict[str, Any]
     kind  "edited" / "deleted" keep only messages with that flag (the same flags the old Messages / Deleted lists used); "all" adds nothing.
     q     literal, case-insensitive substring of the message text (ILIKE, served by the pg_trgm index on messages.text);
           % and _ are escaped by _like_pattern() so they search for themselves. Empty or None adds nothing.
+    media kinds of file (photo, video, voice, audio, document): keep only messages whose file is one of them -
+          ANY of the given kinds, not all of them (a message has one file at most).
+          The file's status does not matter: a "Photo - waiting to be saved" placeholder is still a photo message.
+          Only the file the message has NOW counts; an earlier file that an edit replaced lives in message_media_history and is not matched.
+          Empty adds nothing. The caller must have checked chat_window_media_filter_ready() first.
+
+    The kinds become individually bound placeholders (:media_0, :media_1, ...), like the chat ids of get_messages():
+    the SQL text then only ever contains this function's own fixed strings, and an unknown kind is refused here as well as by the route.
     """
     sql = ""
     params: dict[str, Any] = {}
@@ -819,6 +838,17 @@ def _window_filter(kind: WindowKind, q: str | None) -> tuple[str, dict[str, Any]
     if q:
         sql += " AND m.text ILIKE :q_pattern"
         params["q_pattern"] = _like_pattern(q)
+    if media:
+        unknown = [k for k in media if k not in MEDIA_KINDS]
+        if unknown:
+            raise ValueError(f"Unknown file type {unknown!r}; allowed: {MEDIA_KINDS!r}")
+        wanted = list(dict.fromkeys(media))  # repeated kinds mean the same as one
+        placeholders = []
+        for i, k in enumerate(wanted):
+            params[f"media_{i}"] = k
+            placeholders.append(f":media_{i}")
+        # EXISTS on message_media.message_id (unique, so index-served); kind is checked on the one row it finds.
+        sql += f" AND EXISTS (SELECT 1 FROM message_media mm WHERE mm.message_id = m.id AND mm.kind IN ({', '.join(placeholders)}))"
     return sql, params
 
 
@@ -830,6 +860,7 @@ def _window_side(
     n: int,
     kind: WindowKind = "all",
     q: str | None = None,
+    media: Sequence[str] = (),
 ) -> tuple[list[dict[str, Any]], bool]:
     """
     Up to `n` messages of the chat strictly older (or newer) than `key`, returned oldest-first, plus whether even more exist beyond them.
@@ -843,10 +874,11 @@ def _window_side(
 
     One extra row is requested and thrown away: that is how "is there more?" is answered without a second COUNT query.
 
-    `kind` / `q` narrow the rows (see _window_filter()); "is there more?" then means "more MATCHING rows", because the extra row is fetched with the same filter.
+    `kind` / `q` / `media` narrow the rows (see _window_filter());
+    "is there more?" then means "more MATCHING rows", because the extra row is fetched with the same filter.
     """
     select = _base_message_select(conn)
-    filter_sql, filter_params = _window_filter(kind, q)
+    filter_sql, filter_params = _window_filter(kind, q, media)
     where = "WHERE m.chat_id = :chat_id" + filter_sql
     params: dict[str, Any] = {"chat_id": chat_id, "fetch": n + 1, **filter_params}
     if key is not None:
@@ -874,6 +906,7 @@ def get_chat_window(
     after: int | None = None,
     kind: WindowKind = "all",
     q: str | None = None,
+    media: Sequence[str] = (),
 ) -> dict[str, Any] | None:
     """
     One chat's messages as a WINDOW of a conversation, oldest first - what the chat view renders - addressed by a message instead of a page number.
@@ -898,8 +931,9 @@ def get_chat_window(
     That keeps the rule simple (a window is exactly the neighbours on each side, never a different set depending on distance to the ends),
     and the view fills the gap by asking for the older/newer rows anyway.
 
-    Filters - `kind` ("all" / "edited" / "deleted") and `q` (a literal substring of the text) - narrow EVERY read below the same way (see _window_filter()),
-    so the window is a filtered conversation: the newest matches, the matches around a point, the matches just before / after a cursor.
+    Filters - `kind` ("all" / "edited" / "deleted"), `q` (a literal substring of the text) and `media` (kinds of file, any of them) -
+    narrow EVERY read below the same way (see _window_filter()), so the window is a filtered conversation:
+    the newest matches, the matches around a point, the matches just before / after a cursor.
     Three rules decide the corner cases:
 
       - The ANCHOR of `around` is always returned, even if it does not match: the caller asked for that very message (a search hit, a deleted message),
@@ -925,9 +959,9 @@ def get_chat_window(
         if key is None:
             return None
         if before is not None:
-            items, has_older = _window_side(conn, chat_id, key, "older", limit, kind, q)
+            items, has_older = _window_side(conn, chat_id, key, "older", limit, kind, q, media)
             return window(items, has_older, True, None)  # the cursor message itself is newer
-        items, has_newer = _window_side(conn, chat_id, key, "newer", limit, kind, q)
+        items, has_newer = _window_side(conn, chat_id, key, "newer", limit, kind, q, media)
         return window(items, True, has_newer, None)
 
     # Anchored on a message, or on a moment in time.
@@ -935,7 +969,7 @@ def get_chat_window(
     if around_date is not None:
         # "First message at or after the date", else the newest one before it - among the messages that match the filter, if any.
         # Two cheap index-ordered LIMIT 1 reads.
-        filter_sql, filter_params = _window_filter(kind, q)
+        filter_sql, filter_params = _window_filter(kind, q, media)
         row = conn.execute(
             sql_text(f"SELECT m.id FROM messages m WHERE m.chat_id = :chat_id AND m.date >= :moment{filter_sql} ORDER BY m.date, m.id LIMIT 1"),
             {"chat_id": chat_id, "moment": around_date, **filter_params},
@@ -959,13 +993,13 @@ def get_chat_window(
         )
         older_n = limit // 2
         newer_n = max(limit - 1 - older_n, 0)
-        older, has_older = _window_side(conn, chat_id, key, "older", older_n, kind, q)
-        newer, has_newer = _window_side(conn, chat_id, key, "newer", newer_n, kind, q)
+        older, has_older = _window_side(conn, chat_id, key, "older", older_n, kind, q, media)
+        newer, has_newer = _window_side(conn, chat_id, key, "newer", newer_n, kind, q, media)
         anchor = [_shape_message_row(r, has_chat_columns=False) for r in anchor_rows]
         return window(older + anchor + newer, has_older, has_newer, anchor_id)
 
     # No anchor: the newest page.
-    items, has_older = _window_side(conn, chat_id, None, "older", limit, kind, q)
+    items, has_older = _window_side(conn, chat_id, None, "older", limit, kind, q, media)
     return window(items, has_older, False, None)
 
 
