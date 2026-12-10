@@ -303,6 +303,36 @@ export const en = {
   "settings.tileIgnore": "{n} active",
   "settings.tileFiles": "{n} of {total} types saved",
   "settings.tileData": "Permanent - read first",
+  // Auto-read (views/settings.js, api/routes/auto_read.py): the one setting that acts on the real Telegram account.
+  "settings.autoReadTitle": "Auto-read",
+  "settings.tileAutoRead": "{n} chats",
+  "settings.tileAutoReadOff": "Off",
+  "settings.autoReadWarningTitle": "This acts on your real Telegram account",
+  "settings.autoReadWarning":
+    "Archiving only listens to your account. This feature automatically sends actions to Telegram as you, in the background, from your own account. Whatever it does counts as done by you, and all consequences are your responsibility. A chat that has been marked as read stays read; turning the feature off does not undo it.",
+  "settings.autoReadWhat":
+    "What it does: for every chat you choose below, TeleVault from time to time marks the chat as read up to its newest message (at most about once a minute per chat). It is the same as opening the chat yourself and reading all the unread messages: the unread badge disappears on all your devices and the read marker moves to the end of the chat. Messages that mention you and reactions to your messages stay unread. It works only while the archiver is running, and also for chats you chose not to archive.",
+  "settings.autoReadWhyNot":
+    "Why some chats are missing: only channels, groups and supergroups can be chosen. Private chats and bots are left out on purpose, because there a read tells the other person that you have seen their message, and you did not choose to send that. Secret chats cannot be reached at all. Reads are spaced out and at most {max} chats can be chosen, so that your account does not run into Telegram's limits against abuse.",
+  "settings.autoReadAccept":
+    "I understand that this acts on my real Telegram account and I accept all the consequences.",
+  "settings.autoReadAgreed": "You accepted these terms on {date}.",
+  "settings.autoReadChats": "Chats to read automatically",
+  "settings.autoReadSelected": "Selected: {n} of {max}",
+  "settings.autoReadLockHint": "Tick the box above to choose chats.",
+  "settings.autoReadNoList":
+    "Your chat list is not available yet. It appears shortly after the archiver starts: start the archiver, then open this window again.",
+  "settings.autoReadNoChats":
+    "No channels or groups were found in your chat list.",
+  "settings.autoReadCancel": "Cancel",
+  "settings.autoReadSave": "Save",
+  "settings.autoReadSaving": "Saving…",
+  "settings.autoReadSaved": "Saved.",
+  "error.autoReadTermsRequired": "Accept the terms before choosing chats.",
+  "error.autoReadChatListUnavailable":
+    "Your chat list is not available yet. Start the archiver and try again in a moment.",
+  "error.autoReadChatNotAllowed":
+    "Only channels and groups from your own chat list can be read automatically. Reload the window and try again.",
   "settings.telegramCardTitle": "Telegram connection & archive",
   "settings.telegramCardLink": "Open Telegram setup",
   "settings.blocklistTitle": "Chats not archived",

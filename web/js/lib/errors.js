@@ -67,6 +67,11 @@ const ERROR_REASON_KEYS = {
   display_names_full: "error.displayNamesFull",
   message_not_found: "error.messageNotFound", // chat view: a link to a message that is not (or no longer) in that chat
 
+  // Auto-read (api/routes/auto_read.py)
+  terms_required: "error.autoReadTermsRequired",
+  chat_list_unavailable: "error.autoReadChatListUnavailable",
+  chat_not_allowed: "error.autoReadChatNotAllowed",
+
   // Archive provisioning (api/routes/archive.py, db/provisioning.py)
   archive_already_provisioned: "error.archiveAlreadyProvisioned",
   provisioning_permission_denied: "error.provisioningPermissionDenied",

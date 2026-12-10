@@ -120,10 +120,23 @@ def test_every_precached_file_exists():
 def test_every_hub_string_exists_in_both_languages():
     """Each tile title, group title and summary the hub asks for must be translated, or a tile shows its raw key."""
     source = (WEB / "js" / "views" / "settings.js").read_text(encoding="utf-8")
-    used = set(re.findall(r'"(settings\.(?:group|tile|sheet)[A-Za-z]*)"', source))
+    used = set(re.findall(r'"(settings\.(?:group|tile|sheet|autoRead)[A-Za-z]*)"', source))
     used |= set(re.findall(r'title: "(settings\.[A-Za-z]+)"', source))
     assert used, "the hub no longer uses any hub string - this test lost its target"
     for lang in ("en", "uk"):
         text = (WEB / "js" / "i18n" / f"{lang}.js").read_text(encoding="utf-8")
         missing = sorted(key for key in used if f'"{key}"' not in text)
         assert missing == [], f"{lang}.js lacks {missing}"
+
+
+def test_every_auto_read_error_reason_is_translated():
+    """The API answers with these reasons (api/routes/auto_read.py); one that is not mapped would show the English backend text in a Ukrainian UI."""
+    errors = (WEB / "js" / "lib" / "errors.js").read_text(encoding="utf-8")
+    route = (REPO_ROOT / "api" / "routes" / "auto_read.py").read_text(encoding="utf-8")
+    reasons = set(re.findall(r'"reason": "([a-z_]+)"', route)) - {"archive_outdated"}
+    assert reasons == {"terms_required", "chat_list_unavailable", "chat_not_allowed"}
+    for reason in reasons:
+        match = re.search(rf'{reason}: "(error\.[A-Za-z]+)"', errors)
+        assert match, f"{reason} is not mapped in lib/errors.js"
+        for lang in ("en", "uk"):
+            assert f'"{match.group(1)}"' in (WEB / "js" / "i18n" / f"{lang}.js").read_text(encoding="utf-8")

@@ -140,9 +140,10 @@
  * changed js/views/chat-view.js, css/base.css and i18n/{en,uk}.js.
  * v80 (Settings hub, Health folded in): ADDED js/lib/health-strip.js; REMOVED js/views/health.js (the Health tab is gone);
  * changed js/views/settings.js, js/app.js, index.html, css/base.css and i18n/{en,uk}.js.
+ * v81 (Auto-read): ADDED js/lib/chat-picker.js; changed js/views/settings.js, js/lib/errors.js, css/base.css and i18n/{en,uk}.js.
  */
 
-const CACHE_NAME = "televault-shell-v80";
+const CACHE_NAME = "televault-shell-v81";
 const SHELL_FILES = [
   "/",
   "/index.html",
@@ -173,6 +174,7 @@ const SHELL_FILES = [
   "/js/lib/scroll-hold.js",
   "/js/lib/call-labels.js",
   "/js/lib/file-filter.js",
+  "/js/lib/chat-picker.js",
   "/js/lib/health-strip.js",
   "/js/lib/curve-loader.js",
   "/js/lib/router.js",

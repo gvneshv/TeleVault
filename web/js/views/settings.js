@@ -59,6 +59,12 @@ import { chatDisplayName, fetchDisplayNames } from "../lib/display-names.js";
 import { fetchHealth, renderHealthStrip } from "../lib/health-strip.js";
 import { isUnchanged } from "../lib/refresh.js";
 import { renderIcons } from "../lib/icons.js";
+import {
+  chatKey,
+  renderChatPicker,
+  sameSelection,
+  wireChatPicker,
+} from "../lib/chat-picker.js";
 
 const settingsViewState = {
   initialized: false,
@@ -67,6 +73,21 @@ const settingsViewState = {
   sheet: null,
   // The status strip's last answer: {type: "loading"} | {type: "error", message} | {type: "data", data}.
   health: { type: "loading" },
+  // Auto-read (see renderAutoReadCard).
+  // `saved` is what the server holds, `selected` what is ticked right now; Save is live only while they differ.
+  // `accept` is the unsaved "I understand" tick of a first-time user; once the server has an acceptance time it is never needed again.
+  autoRead: {
+    status: "loading", // "loading" | "ready" | "error"
+    error: null,
+    fix: null,
+    notice: null,
+    data: null,
+    saved: new Set(),
+    selected: new Set(),
+    accept: false,
+    filter: "",
+    saving: false,
+  },
   blocklist: {
     // null = not loaded (yet, or the load failed - see `error`), otherwise the rules from GET /api/ingest/blocklist.
     items: null,
@@ -477,6 +498,18 @@ const SHEETS = {
         .replace("{total}", String(FILE_KINDS.length));
     },
   },
+  autoread: {
+    title: "settings.autoReadTitle",
+    render: () => renderAutoReadCard(),
+    attach: (root) => attachAutoReadHandlers(root),
+    summary: () => {
+      const a = settingsViewState.autoRead;
+      if (a.status !== "ready") return "";
+      return a.saved.size === 0
+        ? t("settings.tileAutoReadOff")
+        : t("settings.tileAutoRead").replace("{n}", String(a.saved.size));
+    },
+  },
   retention: {
     title: "settings.retentionTitle",
     render: () => renderRetentionCard(),
@@ -495,7 +528,10 @@ const SHEETS = {
 
 /** The hub's layout: groups of tiles, in reading order. "connection" is not a sheet: it leads to the telegram-setup.html wizard (see renderTile). */
 const SETTINGS_GROUPS = [
-  { title: "settings.groupTelegram", tiles: ["connection", "devices"] },
+  {
+    title: "settings.groupTelegram",
+    tiles: ["connection", "devices", "autoread"],
+  },
   { title: "settings.groupArchived", tiles: ["blocklist", "ignore", "files"] },
   { title: "settings.groupStorage", tiles: ["retention", "data"] },
 ];
@@ -621,12 +657,15 @@ function openSheet(root, key) {
   lastOpenerKey = key;
   settingsViewState.sheet = key;
   root.dataset.sheetFocus = "1";
+  // Auto-read is read fresh on every open: the chat list changes on Telegram's side, and an abandoned (cancelled) selection must not come back.
+  if (key === "autoread") settingsViewState.autoRead.status = "loading";
   try {
     history.pushState({ tvSheet: key }, "");
   } catch {
     /* no History API access: the close buttons still work */
   }
   renderRoot(root);
+  if (key === "autoread") loadAutoRead(root);
 }
 
 /**
@@ -683,6 +722,231 @@ function patchHealthStrip(root) {
   slot
     .querySelector("#health-refresh")
     ?.addEventListener("click", () => loadHealth(root));
+}
+
+// ---------------------------------------------------------------------------
+// Auto-read
+// ---------------------------------------------------------------------------
+// The one setting that makes TeleVault ACT on the real Telegram account by itself (archiving only listens):
+// for the chosen channels and groups the archiver marks new messages as read, as if the owner opened the chat.
+// So the pop-up is built around informed consent: a highlighted warning, what it does in plain words, why some chats cannot be chosen,
+// and a tick that must be set once (the server records WHEN, api/routes/auto_read.py).
+// The list stays locked until that tick is set.
+// The worker side: handlers/on_auto_read.py.
+
+/** The ids the server marks as chosen, as the picker's string keys. */
+function savedAutoReadKeys(data) {
+  return new Set(
+    data.chats.filter((c) => c.selected).map((c) => chatKey(c.chat_id)),
+  );
+}
+
+/** A date and time in the app language, the way the rest of the page shows them. */
+function formatAcceptedAt(iso) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "-";
+  return date.toLocaleString(getCurrentLang() === "uk" ? "uk-UA" : "en-US", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
+/** Whether the owner has accepted the terms: on record already, or ticked just now. */
+function autoReadConsented() {
+  const a = settingsViewState.autoRead;
+  return Boolean(a.data?.terms_accepted_at) || a.accept;
+}
+
+function renderAutoReadCard() {
+  const a = settingsViewState.autoRead;
+  if (a.status === "loading") {
+    return `<section class="settings-card settings-card--autoread" id="autoread-card"><h2>${t("settings.autoReadTitle")}</h2>${curveLoaderMarkup()}</section>`;
+  }
+  if (a.status === "error" || !a.data) {
+    return `<section class="settings-card settings-card--autoread" id="autoread-card"><h2>${t("settings.autoReadTitle")}</h2>
+      <p class="settings-error" role="alert">${escapeHtml(a.error ?? t("common.error"))}${
+        a.fix
+          ? ` <a href="${a.fix.href}" class="settings-fix-link">${escapeHtml(a.fix.label)}</a>`
+          : ""
+      }</p></section>`;
+  }
+
+  const data = a.data;
+  const agreed = Boolean(data.terms_accepted_at);
+  const consent = agreed
+    ? `<p class="autoread-agreed" id="autoread-agreed">${escapeHtml(t("settings.autoReadAgreed").replace("{date}", formatAcceptedAt(data.terms_accepted_at)))}</p>`
+    : `<label class="autoread-accept"><input type="checkbox" id="autoread-accept" ${a.accept ? "checked" : ""}><span>${t("settings.autoReadAccept")}</span></label>`;
+
+  let chooser;
+  if (!data.catalog_available && data.chats.length === 0) {
+    chooser = `<p class="settings-help">${t("settings.autoReadNoList")}</p>`;
+  } else if (data.chats.length === 0) {
+    chooser = `<p class="settings-help">${t("settings.autoReadNoChats")}</p>`;
+  } else {
+    chooser = `<fieldset class="backfill-chats autoread-picker" id="autoread-picker" ${autoReadConsented() && !a.saving ? "" : "disabled"}>
+        <legend>${t("settings.autoReadChats")}</legend>
+        ${renderChatPicker(data.chats, a.selected, a.filter, "autoread")}
+        <p class="backfill-chats__count" id="autoread-count"></p>
+      </fieldset>
+      <p class="settings-help" id="autoread-lock-hint" hidden>${t("settings.autoReadLockHint")}</p>`;
+  }
+
+  const notice = a.notice
+    ? `<p class="settings-help autoread-notice" role="status">${escapeHtml(a.notice)}</p>`
+    : "";
+  const error = a.error
+    ? `<p class="settings-error" role="alert">${escapeHtml(a.error)}${
+        a.fix
+          ? ` <a href="${a.fix.href}" class="settings-fix-link">${escapeHtml(a.fix.label)}</a>`
+          : ""
+      }</p>`
+    : "";
+
+  return `
+    <section class="settings-card settings-card--autoread" id="autoread-card">
+      <h2>${t("settings.autoReadTitle")}</h2>
+      <div class="autoread-warning" role="note">
+        <strong>${t("settings.autoReadWarningTitle")}</strong>
+        <p>${t("settings.autoReadWarning")}</p>
+      </div>
+      <p class="settings-help">${t("settings.autoReadWhat")}</p>
+      <p class="settings-help">${t("settings.autoReadWhyNot").replace("{max}", String(data.max_count))}</p>
+      ${consent}
+      ${chooser}
+      ${notice}${error}
+      <div class="settings-actions">
+        <button type="button" class="modal__btn" id="autoread-cancel">${t("settings.autoReadCancel")}</button>
+        <button type="button" class="modal__btn modal__btn--primary" id="autoread-save" disabled>${a.saving ? t("settings.autoReadSaving") : t("settings.autoReadSave")}</button>
+      </div>
+    </section>`;
+}
+
+/**
+ * Bring the controls in line with the state WITHOUT redrawing the card (a redraw would drop the search box's focus and the list's scroll while someone is ticking):
+ * the list is locked until the terms are accepted, Save is live only when something actually changed AND the terms are accepted, the counter follows the ticks.
+ */
+function syncAutoReadControls(root) {
+  const a = settingsViewState.autoRead;
+  if (!a.data) return;
+  const consent = autoReadConsented();
+  const dirty = !sameSelection(a.selected, a.saved);
+  const save = /** @type {HTMLButtonElement | null} */ (
+    root.querySelector("#autoread-save")
+  );
+  if (save) save.disabled = !(dirty && consent) || a.saving;
+  const picker = /** @type {HTMLFieldSetElement | null} */ (
+    root.querySelector("#autoread-picker")
+  );
+  if (picker) picker.disabled = !consent || a.saving;
+  const hint = root.querySelector("#autoread-lock-hint");
+  if (hint) /** @type {HTMLElement} */ (hint).hidden = consent;
+  const count = root.querySelector("#autoread-count");
+  if (count) {
+    count.textContent = t("settings.autoReadSelected")
+      .replace("{n}", String(a.selected.size))
+      .replace("{max}", String(a.data.max_count));
+  }
+}
+
+function attachAutoReadHandlers(root) {
+  const a = settingsViewState.autoRead;
+  if (a.status !== "ready" || !a.data) return;
+  root.querySelector("#autoread-accept")?.addEventListener("change", (e) => {
+    a.accept = /** @type {HTMLInputElement} */ (e.target).checked;
+    syncAutoReadControls(root);
+  });
+  const picker = root.querySelector("#autoread-picker");
+  if (picker) {
+    wireChatPicker(picker, a.selected, {
+      idPrefix: "autoread",
+      max: a.data.max_count,
+      onChange: () => syncAutoReadControls(root),
+      onFilter: (text) => {
+        a.filter = text;
+      },
+    });
+  }
+  root
+    .querySelector("#autoread-cancel")
+    ?.addEventListener("click", () => closeSheet(root));
+  root
+    .querySelector("#autoread-save")
+    ?.addEventListener("click", () => saveAutoRead(root));
+  syncAutoReadControls(root);
+}
+
+/** Translate a failed auto-read response into the card's error line. */
+async function failAutoRead(res) {
+  const a = settingsViewState.autoRead;
+  const body = await res.json().catch(() => ({}));
+  a.error = describeError(body.detail);
+  a.fix = archiveFixLink(body.detail);
+}
+
+/**
+ * (Re)load the chats and the saved choice; the unsaved selection is reset to what the server holds.
+ * Never throws; problems land in the card.
+ */
+async function loadAutoRead(root) {
+  const a = settingsViewState.autoRead;
+  a.status = "loading";
+  a.error = null;
+  a.fix = null;
+  a.notice = null;
+  try {
+    const res = await apiFetch("/api/auto-read");
+    if (!res.ok) {
+      a.data = null;
+      a.status = "error";
+      await failAutoRead(res);
+    } else {
+      a.data = await res.json();
+      a.saved = savedAutoReadKeys(a.data);
+      a.selected = new Set(a.saved);
+      a.accept = false;
+      a.filter = "";
+      a.status = "ready";
+    }
+  } catch {
+    a.data = null;
+    a.status = "error";
+    a.error = t("common.error");
+  }
+  renderRoot(root);
+}
+
+/** PUT the whole chosen set (and the first-time acceptance); on success the card shows the new state, including the "You agreed on ..." line. */
+async function saveAutoRead(root) {
+  const a = settingsViewState.autoRead;
+  if (!a.data || a.saving) return;
+  a.saving = true;
+  a.error = null;
+  a.fix = null;
+  a.notice = null;
+  renderRoot(root);
+  try {
+    const res = await apiFetch("/api/auto-read", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chat_ids: [...a.selected].map(Number),
+        accept_terms: !a.data.terms_accepted_at && a.accept,
+      }),
+    });
+    if (!res.ok) {
+      await failAutoRead(res);
+    } else {
+      a.data = await res.json();
+      a.saved = savedAutoReadKeys(a.data);
+      a.selected = new Set(a.saved);
+      a.accept = false;
+      a.notice = t("settings.autoReadSaved");
+    }
+  } catch {
+    a.error = t("common.error");
+  }
+  a.saving = false;
+  renderRoot(root);
 }
 
 /** Put an error response into the blocklist card: translated, and with the "create your archive" link when that is what is missing. */
@@ -1250,8 +1514,7 @@ function attachIgnoreHandlers(root) {
  * Errors land in the card (describeSessionError: the archiver-is-running case gets its own wording) and never throw out of here.
  *
  * @param {HTMLElement} root
- * @param {{ method?: string, path?: string, busy?: string | null }} [opts] busy = what to mark as in progress
- * (a device id, "others", or null for a plain load)
+ * @param {{ method?: string, path?: string, busy?: string | null }} [opts] busy = what to mark as in progress (a device id, "others", or null for a plain load)
  */
 async function callDevices(
   root,
@@ -2079,6 +2342,7 @@ function initSettingsView() {
 
   renderRoot(root);
   loadHealth(root);
+  loadAutoRead(root);
   loadBlocklist(root);
   loadIgnoreRules(root);
   loadRetention(root);

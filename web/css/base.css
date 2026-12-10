@@ -1250,6 +1250,55 @@ A message (session ended, archive missing) wraps onto its own line below. */
   }
 }
 
+/* Auto-read pop-up: a highlighted warning (it acts on the real Telegram account), the acceptance line, then the picker. */
+.autoread-warning {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-seal);
+  background: var(--color-seal-bg);
+  color: var(--color-ink);
+}
+
+.autoread-warning strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--color-seal);
+}
+
+.autoread-warning p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.autoread-accept {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 14px;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.autoread-accept input[type="checkbox"] {
+  width: auto;
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+
+.autoread-agreed {
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: var(--color-ink-muted);
+}
+
+/* Locked until the terms are accepted: a disabled fieldset already blocks the ticks, this makes it look it. */
+.autoread-picker:disabled {
+  opacity: 0.55;
+}
+
 /* Admin tab: the users list and the invites form side by side on a wide screen (each is its own column); stacked below that, as before. */
 @media (min-width: 1000px) {
   #admin-root {
