@@ -9,6 +9,7 @@ Import from here rather than from individual submodules so callers are insulated
 from .chat import BackfillChatOut, BackfillChatsOut, ChatOut, ChatSummary, ChatOption, ChatPurgedOut, UnreadDismissIn
 from .message import SenderOut, EditOut, DeletionOut, MessageOut, MessageDetail, ChatWindowOut
 from .stats import ChatStatRow, StatsOut
+from .auto_read import AutoReadChatOut, AutoReadIn, AutoReadOut
 from .common import PaginatedResponse, HealthOut
 from .auth import RegisterIn, LoginIn, AccessTokenOut, UserOut
 from .telegram import (
@@ -66,6 +67,10 @@ from .admin import (
 )
 
 __all__ = [
+    # auto-read
+    "AutoReadChatOut",
+    "AutoReadIn",
+    "AutoReadOut",
     # chat
     "BackfillChatOut",
     "BackfillChatsOut",

@@ -35,7 +35,7 @@ from config import APP_VERSION, settings
 from control_db import queries as cq
 from utils.logging_setup import setup_logging
 
-from .routes import auth, chats, messages, deleted, stats, health, backfill, media, telethon, telegram, telegram_sessions, archive, ingest, senders, admin
+from .routes import auth, chats, messages, deleted, stats, health, backfill, media, telethon, telegram, telegram_sessions, archive, ingest, auto_read, senders, admin
 
 logger = logging.getLogger(__name__)
 
@@ -181,6 +181,12 @@ app = FastAPI(
 # adding/removing a rule uses api.dependencies.get_archive_write_connection - the one other place (besides cancel_backfill) the API writes to an archive.
 # See that router's own module docstring.
 #
+# auto_read:
+# the account's own "mark as read automatically" choices.
+# Reading uses get_archive_connection, saving uses get_archive_write_connection (like ingest).
+# Like telegram / archive it needs only a valid login: it is a per-account self-service setting.
+# See that router's own module docstring.
+#
 # admin:
 # gated at the router level on require_admin - every route in api/routes/admin.py requires the same one thing (the caller is the sole admin),
 # so a blanket router-level dependency is the right shape here (unlike backfill/telethon, whose routes are per-account and gated individually).
@@ -202,6 +208,7 @@ app.include_router(telegram.router,  prefix="/api")
 app.include_router(telegram_sessions.router, prefix="/api")
 app.include_router(archive.router,   prefix="/api")
 app.include_router(ingest.router,    prefix="/api")
+app.include_router(auto_read.router, prefix="/api")
 app.include_router(senders.router,   prefix="/api")
 app.include_router(backfill.router,  prefix="/api")
 app.include_router(media.router,     prefix="/api")
