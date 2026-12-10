@@ -23,9 +23,10 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI, Request
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.exc import ProgrammingError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import control_db
@@ -152,6 +153,36 @@ app = FastAPI(
     openapi_url="/api/openapi.json" if settings.enable_api_docs else None,
     lifespan=lifespan,
 )
+
+
+@app.exception_handler(ProgrammingError)
+async def database_not_migrated(request: Request, exc: ProgrammingError) -> JSONResponse:
+    """
+    A table the code needs is missing: the database has not been migrated
+    (a fresh install that skipped `alembic -c alembic_control.ini upgrade head`, or an upgrade that skipped `python scripts/migrate_archives.py`).
+    Answer 503 with a reason the web UI translates, instead of a bare 500 and a traceback that looks like a bug.
+
+    Only Postgres' "undefined table" (SQLSTATE 42P01) is turned into this; every other ProgrammingError is re-raised and stays an ordinary, logged 500.
+    Routes that know a specific missing table (the blocklist, auto-read, the Text switch) answer their own 409 before ever reaching this.
+    The log line names the table's absence, never the query or its parameters (a username or a token would otherwise end up in the log).
+    """
+    if not db.is_undefined_table_error(exc):
+        raise exc
+    logger.error(
+        "A database table is missing on %s %s: the database is not migrated. "
+        "Run `alembic -c alembic_control.ini upgrade head` (control database) and `python scripts/migrate_archives.py` (archives), then restart.",
+        request.method,
+        request.url.path,
+    )
+    return JSONResponse(
+        status_code=503,
+        content={
+            "detail": {
+                "message": "The database has not been set up or updated yet. Ask whoever runs this TeleVault to run the database migrations (RUNBOOK.md).",
+                "reason": "database_not_migrated",
+            }
+        },
+    )
 
 
 # ---------------------------------------------------------------------------
