@@ -9,6 +9,22 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added - your Telegram chat list is available right after linking, so chats can be blocked before their first message
+
+Until now the pickers in Settings ("Chats not archived", "Ignore rules") offered only chats the archive had already stored a message from, so nothing could be blocked from the very first message: the owner had to start the archiver, wait for a message in each chat, and only then block it.
+
+- **The list is taken at the moment of linking** (`api/routes/telegram.py`, `_publish_chat_list`, shared by the code flow and the QR flow). While the request still holds the one live client, it asks Telegram for the chat list once (`iter_dialogs`, the same passive request the archiver already makes at start-up; nothing is read, marked or sent) and stores it in the existing chat-list snapshot (`dialog_catalog.py`). Best effort and bounded: a failure is logged and swallowed, a slow list is abandoned after 15 s, and linking never fails or hangs because of it (the archiver publishes the list later anyway, as before). Names stay in a file next to the account's other runtime files and are returned only to their owner.
+- **The pickers offer those chats** (`GET /api/chats/options?include_not_archived=true`, used by the two Settings pickers; the Messages/Deleted filter does not pass the flag because a chat with no stored messages is pointless there). Archived chats keep the archive's name and appear once.
+- **They can be blocked or ignored before their first message.** `PUT /api/ingest/blocklist/{id}` and `POST /api/ingest/ignore-rules` used to answer 404 `chat_not_found` for a chat the archive had never seen; they now also accept a chat that is in the CALLER'S OWN chat list. The client still sends only an id; the name is copied from our own list, and an id that is in nobody's list, or only in another account's, is refused as before. Both rule tables have no foreign key to `chats`, so nothing else changed, and no archiving code was touched.
+- **Flow for a new account:** link Telegram, create the archive, open Settings, block the chats you do not want, then press Start.
+- **Upgrading:** nothing to migrate. Accounts that linked before this release get the same list as soon as their archiver has run for a minute (as for the Backfill picker). Reload the page once (cache v83).
+- **Tests:** `tests/api/test_chat_list_after_linking.py` (the merge and its order, one entry per chat, no list = archive only, another account's list never offered or accepted, block and ignore-rule from the own list, an unknown id still refused, the list stored after a QR scan, a failing or slow list does not break linking).
+- **Not verified:** a real Telegram login (only a fake client was used), how long the list takes for an account with thousands of chats (the 15 s limit abandons it and the archiver publishes it later).
+
+### Added - a clear "database not set up" answer instead of a bare 500
+
+Found by running the deployment guide's rehearsal: with the control database created but not migrated, every sign-in and registration answered `500 Internal Server Error` and a traceback that looks like a bug in the app. Postgres' "table does not exist" (and only that) is now answered `503` with the reason `database_not_migrated`, translated in the web UI (EN/UK), and the log says once which command to run (`alembic -c alembic_control.ini upgrade head` for the control database, `python scripts/migrate_archives.py` for archives). The log never holds the query or what the person typed. Any other database error is still an ordinary, logged 500. Tests: `tests/api/test_database_not_migrated.py`.
+
 ### Added - Auto-read: mark chosen channels and groups as read automatically (Settings -> Telegram -> Auto-read)
 
 For wanted-but-quiet channels and groups (the owner's example: a public news group that is rarely needed and should not be left): for every chat you choose, TeleVault from time to time tells Telegram the chat is read up to its newest message - the same as opening the chat and reading the unread messages. The unread badge disappears on all your devices and the read marker moves to the end. **It is the first feature that ACTS on your real Telegram account by itself, automatically and in the background** (archiving only listens; the one other action, ending a device session in Settings, is a click you make yourself), so it is built around consent and restraint:
@@ -1169,6 +1185,11 @@ either, so TeleVault also cannot tell "deleted for me" from "deleted for everyon
 - Read receipts in GROUPS: deliberately not planned (owner's decision: flood limits and legal exposure). Private chats are done; see "Added - read receipts".
 - ~~Reactions tracking (`message_reactions` snapshot table)~~ - dropped by the owner.
 - **Parked** (owner's decision, 2026-12-08): deleting only part of a chat's data (text only / media only) and per-chat file rules. Deleting a whole chat already exists; text is tiny, so the real gain would be freeing disk space (media); and removing text collides with the rule that the fact of an edit is kept even when the words are not. If it comes back, media only comes first: delete the files, keep the row with a "file removed" label.
+
+### Ideas (not scheduled)
+
+- **Fun statistics about auto-read** (owner, 2026-12-10): for example how many chats and messages were marked as read automatically (a counter per chat and in total, maybe "time saved"). Needs a small table or counters written by `handlers/on_auto_read.py` after each successful read (the unread count is available from the chat-list request the sweep already makes), and a tile or a line on the Stats view. Privacy: counts only, never text.
+- **A "Guide" tab** (owner, 2026-12-10): a page in the left menu that explains what each part of the app does and how, in both languages, divided by theme, with screenshots the owner makes (circled or highlighted). The structure and the list of screenshots are proposed in the chat; nothing is built.
 
 ### Planned - Last (owner's decision 2026-11-16; reordered 2026-12-08)
 
