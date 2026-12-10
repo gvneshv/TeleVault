@@ -59,6 +59,7 @@ const ERROR_REASON_KEYS = {
 
   // Ingest blocklist (api/routes/ingest.py)
   archive_outdated: "error.archiveOutdated",
+  database_not_migrated: "error.databaseNotMigrated",
   blocklist_full: "error.blocklistFull",
   ignore_rule_exists: "error.ignoreRuleExists",
   ignore_rules_full: "error.ignoreRulesFull",

@@ -625,6 +625,8 @@ export const en = {
   "error.telegramCodeExpired": "That code expired. Sending a new one.",
   "error.archiveOutdated":
     "Your archive database needs updating before this can be saved (blocking a chat, an ignore rule, naming a sender). Ask whoever runs this TeleVault to apply the database update (python scripts/migrate_archives.py).",
+  "error.databaseNotMigrated":
+    "The database has not been set up or updated yet. Ask whoever runs this TeleVault to run the database migrations.",
   "error.blocklistFull":
     "The blocked-chats list is full. Unblock a chat first.",
   "error.ignoreRuleExists":

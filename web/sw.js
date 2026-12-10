@@ -142,9 +142,11 @@
  * changed js/views/settings.js, js/app.js, index.html, css/base.css and i18n/{en,uk}.js.
  * v81 (Auto-read): ADDED js/lib/chat-picker.js; changed js/views/settings.js, js/lib/errors.js, css/base.css and i18n/{en,uk}.js.
  * v82 (Auto-read sweep): changed i18n/{en,uk}.js only (the description now says the chats are checked about once a minute).
+ * v83 (chat list before the first message): changed js/views/settings.js (the two pickers pass include_not_archived),
+ * js/lib/errors.js and i18n/{en,uk}.js (the "database not set up" message).
  */
 
-const CACHE_NAME = "televault-shell-v82";
+const CACHE_NAME = "televault-shell-v83";
 const SHELL_FILES = [
   "/",
   "/index.html",

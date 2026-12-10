@@ -91,7 +91,8 @@ const settingsViewState = {
   blocklist: {
     // null = not loaded (yet, or the load failed - see `error`), otherwise the rules from GET /api/ingest/blocklist.
     items: null,
-    // Every archived chat as {chat_id, name} (GET /api/chats/options) - what the picker offers, minus what is already blocked.
+    // Every chat as {chat_id, name} (GET /api/chats/options?include_not_archived=true: the archived ones plus the rest of the account's Telegram chat list) -
+    // what the picker offers, minus what is already blocked.
     chats: [],
     // sender id -> the owner's own label (lib/display-names.js); a private chat is shown under its person's label, then Telegram's name in brackets.
     labels: new Map(),
@@ -114,7 +115,7 @@ const settingsViewState = {
   ignore: {
     // null = not loaded (yet, or the load failed - see `error`), otherwise the rules from GET /api/ingest/ignore-rules.
     items: null,
-    // Every archived chat as {chat_id, name} (GET /api/chats/options): what the "only these chats" list offers.
+    // Every chat as {chat_id, name} (GET /api/chats/options?include_not_archived=true): what the "only these chats" list offers.
     chats: [],
     // Same as blocklist.labels: the owner's own names for private chats.
     labels: new Map(),
@@ -973,7 +974,7 @@ async function loadBlocklist(root) {
   try {
     const [rules, chats, labels] = await Promise.all([
       apiFetch("/api/ingest/blocklist"),
-      apiFetch("/api/chats/options"),
+      apiFetch("/api/chats/options?include_not_archived=true"),
       fetchDisplayNames(),
     ]);
     if (!rules.ok) {
@@ -1289,7 +1290,7 @@ async function loadIgnoreRules(root) {
   try {
     const [rules, chats, labels] = await Promise.all([
       apiFetch("/api/ingest/ignore-rules"),
-      apiFetch("/api/chats/options"),
+      apiFetch("/api/chats/options?include_not_archived=true"),
       fetchDisplayNames(),
     ]);
     if (!rules.ok) {
