@@ -42,7 +42,7 @@ import media_downloader
 import retention
 from config import settings
 from utils.logging_setup import setup_logging
-from handlers import on_message, on_delete, on_edit, on_read, on_outbox_read
+from handlers import on_message, on_delete, on_edit, on_read, on_outbox_read, on_auto_read
 from api.process_utils import is_archiver_running, is_backfill_running
 from utils.account import AccountContextError, load_account_context, record_session_ended
 from utils.telegram_client import client_options
@@ -128,6 +128,7 @@ def register_handlers(client: TelegramClient, self_id: int) -> None:
     on_edit.register(client)
     on_read.register(client)
     on_outbox_read.register(client)
+    on_auto_read.register(client)
     logger.info("Event handlers registered.")
 
 
