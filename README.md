@@ -11,7 +11,7 @@ been archived.
 
 **Phase 1 (userbot):** all chat types, PostgreSQL storage (text first; files since 3.2.0).
 **Phase 2 (web UI):** read-only REST API + installable PWA - Chats, Messages,
-Deleted and Stats views, a Settings hub (with the account's status strip),
+Deleted and Stats views, a Settings hub (with the account's status strip and an opt-in auto-read of chosen channels and groups),
 backfill for historical messages, a per-view chat filter, EN/UK language support, and light/dark themes.
 
 > **Status:** PostgreSQL is the storage layer (SQLAlchemy Core + Alembic
@@ -305,6 +305,7 @@ televault/
 │   ├── connection.py          # Postgres connection pool (SQLAlchemy Engine + psycopg)
 │   ├── schema.py               # Table definitions (SQLAlchemy Core) - read by Alembic, not applied at runtime
 │   ├── queries.py               # All write operations (used by the userbot)
+│   ├── auto_read.py             # Auto-read: the chosen chats and the recorded acceptance (db/schema.py's auto_read_* tables)
 │   └── read_queries.py          # All read operations (used by the API)
 ├── scripts/
 │   ├── migrate_sqlite_to_postgres.py  # One-time SQLite -> Postgres data migration
@@ -317,7 +318,8 @@ televault/
 │   ├── media_filter.py  # Which media kind a message carries, its size and Telegram file id
 │   ├── on_message.py    # NewMessage handler
 │   ├── on_delete.py     # MessageDeleted handler
-│   └── on_edit.py       # MessageEdited handler
+│   ├── on_edit.py       # MessageEdited handler
+│   └── on_auto_read.py  # Auto-read: marks chosen channels/groups as read (acts on the account; see its docstring)
 ├── web/                  # Vanilla JS/HTML/CSS PWA - no build step
 │   ├── css/
 │   │   ├── base.css

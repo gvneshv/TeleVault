@@ -170,6 +170,12 @@ Needs the web UI, an archive that holds a chat, and a real archiver for the owne
 | Click a tile (e.g. Files) on a wide screen | A pop-up opens over a dimmed page with the section's title and an x; Escape, the x, or a click on the dimmed area closes it; the browser Back button closes it too and stays on Settings. |
 | Click "Delete all stored data", then its button | The confirmation dialog sits on top of the pop-up; Escape closes only the dialog, the pop-up stays. |
 | Do the same on a phone (< 640 px) | Tiles stack in one column; a section opens as a full page with a back arrow (no x); the back arrow and the phone's Back gesture return to the tiles. |
+| Settings -> Auto-read (first time) | A red-bordered warning, the description, the "I understand" tick; the chat list is greyed out with "Tick the box above..."; Save is disabled. No private chat or bot appears in the list. |
+| Tick "I understand", tick two chats, then untick one and tick it again | The list unlocks; Save becomes live after the first tick; after the untick/re-tick it is live only if the set really differs from the saved one (nothing saved yet: with no chats ticked it is off). |
+| Type part of a chat name in the search box, then clear it | Rows narrow and come back; chats ticked but hidden by the search stay ticked (the counter keeps counting them). |
+| Save, then reopen the pop-up | "You accepted these terms on <date, time>" replaces the tick; the saved chats are ticked; the tile reads "N chats"; Cancel closes without saving; unticking everything and saving turns it off ("Off") and keeps the date line. |
+| With the archiver running and one chosen channel: post or wait for a message in it | Within about 5 s (first message) the chat shows as read in the Telegram app on another device; a second message within 45 s is acknowledged after the gap, not at once; a message that mentions you keeps its mention badge. (Needs a real Telegram account: not covered by the automated tests.) |
+| Before running `scripts/migrate_archives.py`, open Auto-read | The pop-up says the archive needs updating; nothing is acted on. |
 | Open Admin on a screen wider than ~1000 px | Users on the left and Invites on the right, side by side; narrower than that they stack. |
 | Open a wrong address (404) | The folder is upright (taller than wide), not squashed, in both themes. |
 
