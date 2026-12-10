@@ -90,6 +90,11 @@ TELEGRAM_SENDER_ID_MAX = TELEGRAM_CHAT_ID_MAX
 # and in the chat-list preview, so a short one is the point.
 # web/ repeats this number in the dialog's `maxlength`.
 DISPLAY_NAME_MAX_LENGTH = 64
+# How many chats may be marked "read automatically" (Settings -> Auto-read).
+# A person follows a handful of news channels this way, not hundreds, and every chosen chat is one more place where TeleVault acts on the Telegram account
+# (see handlers/on_auto_read.py for the pacing), so the ceiling is deliberately modest.
+# web/ shows this number from the API's `max_count`, it does not repeat it.
+AUTO_READ_MAX_CHATS = 50
 # How many senders may carry a label.
 # Like INGEST_BLOCKLIST_MAX_COUNT: far above real use, there so a write endpoint never has "no upper bound".
 # The whole list is sent to the browser in one response (GET /api/senders/display-names), which is the other reason to keep it bounded.

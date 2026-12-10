@@ -15,6 +15,7 @@ Table overview:
   - backfill_runs       : records each time a backfill is run
   - ingest_blocked_chats: chats the account owner chose NOT to archive (the ingestion-time blocklist)
   - ingest_ignore_rules / ingest_ignore_rule_chats: text patterns that keep a message out of the archive, and the chats each one is limited to
+  - auto_read_chats / auto_read_settings: the channels and groups the owner has marked "read automatically", and when they accepted that this acts on their account
   - archive_owner       : the Telegram user id of the account this archive belongs to (one row; lets the UI tell "my" messages from the rest)
   - retention_policy    : the owner's "delete messages older than N months" setting and the outcome of its last run (one row)
   - sender_name_history : every time a sender was seen under a different username / first name / last name (see upsert_sender() in db/queries.py)
@@ -65,6 +66,7 @@ from sqlalchemy import (
     Index,
     Integer,
     MetaData,
+    SmallInteger,
     Table,
     Text,
     TIMESTAMP,
@@ -481,6 +483,38 @@ ingest_ignore_rule_chats = Table(
     Column("name", Text),
     # The handlers ask "which rules apply to THIS chat?" for every text message.
     Index("idx_ignore_rule_chats_chat", "chat_id"),
+)
+
+
+# ---------------------------------------------------------------------------
+# auto_read_chats / auto_read_settings
+# ---------------------------------------------------------------------------
+# Auto-read: for the chats listed in auto_read_chats the live archiver acknowledges new messages as read (handlers/on_auto_read.py), as if the owner opened the chat.
+# It is the one feature that ACTS on the real Telegram account by itself (archiving only listens), so it is inert until `auto_read_settings` holds a row:
+# the owner's recorded acceptance of what it does, stamped by the server (api/routes/auto_read.py) and never moved afterwards.
+# Both the worker and the API refuse to act on auto_read_chats without that row.
+#
+# `chat_type` is copied from the account's chat list when the chat is chosen.
+# Private chats are not allowed at all (a read there sends the other person a receipt),
+# which the CHECK enforces as a last line of defence behind the API's own check.
+# Like ingest_blocked_chats there is NO foreign key to `chats`: the interesting chats are often not archived (a blocked news channel),
+# and a choice must survive "Delete stored data". The name is copied at choice time for the same reason.
+auto_read_chats = Table(
+    "auto_read_chats",
+    metadata,
+    Column("chat_id", BigInteger, primary_key=True, autoincrement=False),
+    Column("name", Text),
+    Column("chat_type", Text, nullable=False),
+    Column("created_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
+    CheckConstraint("chat_type IN ('group', 'supergroup', 'channel')", name="ck_auto_read_chats_chat_type"),
+)
+
+auto_read_settings = Table(
+    "auto_read_settings",
+    metadata,
+    Column("id", SmallInteger, primary_key=True, autoincrement=False),
+    Column("terms_accepted_at", TIMESTAMP(timezone=True), nullable=False),
+    CheckConstraint("id = 1", name="ck_auto_read_settings_single_row"),
 )
 
 
