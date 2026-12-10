@@ -8,6 +8,11 @@ It is THE ONE HANDLER THAT ACTS on the real Telegram account
   - Only chats the owner chose, only after they accepted what the feature does (db/auto_read.py: no recorded acceptance means no chat qualifies).
   - Never a private chat (a read there sends the other person a receipt), checked again here even though the API and the database refuse such a choice.
   - Incoming messages only: a message the owner sent is not "unread" for them.
+  - Two triggers, one pacing: a NEW message in a chosen chat, and a periodic SWEEP (sweep_loop)
+    that asks Telegram once per SWEEP_INTERVAL_SECONDS which chosen chats still have unread messages.
+    The sweep matters because a chat that is chosen while it already holds unread messages, or whose update was missed,
+    would otherwise stay unread until somebody posts again (quiet channels: hours or days).
+    Both feed the same coalescing below.
   - COALESCED, never one call per message (Telegram's flood limits, and a busy channel would otherwise be hammered):
     the first new message waits FIRST_READ_DELAY_SECONDS (a burst becomes one read),
     after that a chat is acknowledged at most once per MIN_SECONDS_BETWEEN_READS, always up to the NEWEST message seen.
@@ -42,7 +47,7 @@ import logging
 import time
 
 from sqlalchemy.exc import OperationalError
-from telethon import events
+from telethon import events, functions, types, utils
 
 import db
 import db.auto_read as auto_read_db
@@ -55,11 +60,20 @@ FIRST_READ_DELAY_SECONDS = 5.0
 # After a read, the same chat is not acknowledged again for at least this long, however many messages arrive.
 MIN_SECONDS_BETWEEN_READS = 45.0
 
+# How often the sweep asks Telegram which chosen chats still have unread messages (ONE request for all of them, whatever their number).
+SWEEP_INTERVAL_SECONDS = 60.0
+# The first sweep waits this long after start-up, so it does not collide with the chat-list requests the archiver makes then (on_read.py, dialog_catalog.py).
+SWEEP_FIRST_DELAY_SECONDS = 20.0
+# No two reads of ANY chats closer than this: choosing many unread chats at once must not become a burst of read requests.
+MIN_SECONDS_BETWEEN_ANY_READS = 2.0
+
 # Per-chat bookkeeping, all touched only from the event loop (no locks needed).
 _latest: dict[int, int] = {}  # the newest incoming message id seen
 _acked: dict[int, int] = {}  # the id the last successful read went up to
 _last_read_at: dict[int, float] = {}  # time.monotonic() of that read
 _tasks: dict[int, "asyncio.Task[None]"] = {}  # the pending read of each chat, at most one
+_any_read_lock: asyncio.Lock | None = None  # serialises reads across chats (created inside the running loop)
+_last_any_read_at = float("-inf")  # time.monotonic() of the most recent read of any chat
 
 
 def _reset_state() -> None:
@@ -70,6 +84,9 @@ def _reset_state() -> None:
     _latest.clear()
     _acked.clear()
     _last_read_at.clear()
+    global _any_read_lock, _last_any_read_at
+    _any_read_lock = None
+    _last_any_read_at = float("-inf")
 
 
 def _is_chosen(chat_id: int) -> bool:
@@ -87,9 +104,16 @@ def _persist_position(chat_id: int, max_id: int) -> None:
 async def _acknowledge(client, chat_id: int, max_id: int) -> bool:
     """Send the read acknowledgement.
     True on success; failures are logged (ids only) and answered with False."""
+    global _any_read_lock, _last_any_read_at
     try:
-        # Neither clear_mentions nor clear_reactions: see the module docstring.
-        await client.send_read_acknowledge(chat_id, max_id=max_id)
+        if _any_read_lock is None:
+            _any_read_lock = asyncio.Lock()
+        async with _any_read_lock:
+            await asyncio.sleep(max(0.0, _last_any_read_at + MIN_SECONDS_BETWEEN_ANY_READS - time.monotonic()))
+            # Neither clear_mentions nor clear_reactions: see the module docstring.
+            await client.send_read_acknowledge(chat_id, max_id=max_id)
+            _last_any_read_at = time.monotonic()
+        logger.info("Auto-read: chat %s marked as read up to message %s.", chat_id, max_id)
         return True
     except asyncio.CancelledError:
         raise
@@ -152,6 +176,67 @@ def note_incoming(client, chat_id: int, message_id: int) -> None:
         _latest[chat_id] = message_id
     if chat_id not in _tasks:
         _tasks[chat_id] = asyncio.create_task(_read_when_due(client, chat_id))
+
+
+def _active_chat_ids() -> list[int]:
+    """Synchronous DB work: the chats the sweep may look at (chosen, and the terms accepted)."""
+    with db.get_connection() as conn:
+        return auto_read_db.get_active_chat_ids(conn)
+
+
+async def sweep_once(client) -> int:
+    """
+    Ask Telegram, in ONE request, how far each chosen chat has been read, and schedule a read for every chat that still has unread messages.
+    Returns how many were scheduled.
+
+    Why this exists: the live handler only wakes up for a NEW message.
+    A chat chosen while it already has unread messages (the normal case when the owner switches the feature on),
+    or a message whose update never reached this session, would stay unread until the next post.
+    messages.getPeerDialogs is a passive request, the same kind on_read.py makes for the whole chat list at start-up; it reads nothing and marks nothing.
+    The marking itself goes through the same paced path as a live message.
+    """
+    wanted = await asyncio.to_thread(_active_chat_ids)
+    if not wanted:
+        return 0
+    peers = []
+    for chat_id in wanted:
+        try:
+            peers.append(types.InputDialogPeer(await client.get_input_entity(chat_id)))
+        except Exception:
+            # Typically a chat this session has never seen (left, or not cached yet).
+            # The next sweep tries again.
+            logger.warning("Auto-read: cannot resolve chat %s for the sweep; skipping it for now.", chat_id)
+    if not peers:
+        return 0
+    result = await client(functions.messages.GetPeerDialogsRequest(peers=peers))
+    scheduled = 0
+    for dialog in getattr(result, "dialogs", []):
+        chat_id = utils.get_peer_id(dialog.peer)
+        if chat_id not in wanted or chat_id in _tasks:
+            continue
+        top = getattr(dialog, "top_message", 0) or 0
+        if getattr(dialog, "unread_count", 0) > 0 and top > (getattr(dialog, "read_inbox_max_id", 0) or 0):
+            note_incoming(client, chat_id, top)
+            scheduled += 1
+    if scheduled:
+        logger.info("Auto-read sweep: %d chosen chat(s) have unread messages; reads scheduled.", scheduled)
+    return scheduled
+
+
+async def sweep_loop(client) -> None:
+    """Background loop started by main.py: sweep_once() every SWEEP_INTERVAL_SECONDS.
+    Any error is logged and the loop carries on; it never stops archiving."""
+    await asyncio.sleep(SWEEP_FIRST_DELAY_SECONDS)
+    while True:
+        try:
+            await sweep_once(client)
+        except asyncio.CancelledError:
+            raise
+        except OperationalError:
+            logger.error("Auto-read sweep: database unreachable (Docker down?); trying again in a minute.")
+        except Exception:
+            logger.exception("Auto-read sweep failed; trying again in a minute.")
+        await asyncio.sleep(SWEEP_INTERVAL_SECONDS)
 
 
 def register(client) -> None:

@@ -243,6 +243,11 @@ async def main(user_id: int) -> None:
     # In the background and best effort: a failing chat list never stops archiving.
     dialog_task = asyncio.create_task(dialog_catalog.dialog_catalog_loop(client, user_id))
 
+    # Auto-read's periodic sweep (handlers/on_auto_read.py): once a minute, one passive request finds chosen chats that still have unread messages.
+    # Without it a chat chosen while already unread would wait for the next new message.
+    # Best effort and in the background.
+    auto_read_task = asyncio.create_task(on_auto_read.sweep_loop(client))
+
     # The media download queue: fetches the files of messages archived without them (message_media rows with status 'pending'), one at a time and slowly.
     # Best effort and in the background (media_downloader.py): a failing download never stops message archiving.
     media_task = asyncio.create_task(media_downloader.media_loop(client, user_id))
@@ -292,6 +297,9 @@ async def main(user_id: int) -> None:
     retention_task.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await retention_task
+    auto_read_task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await auto_read_task
     media_task.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await media_task

@@ -175,6 +175,7 @@ Needs the web UI, an archive that holds a chat, and a real archiver for the owne
 | Type part of a chat name in the search box, then clear it | Rows narrow and come back; chats ticked but hidden by the search stay ticked (the counter keeps counting them). |
 | Save, then reopen the pop-up | "You accepted these terms on <date, time>" replaces the tick; the saved chats are ticked; the tile reads "N chats"; Cancel closes without saving; unticking everything and saving turns it off ("Off") and keeps the date line. |
 | With the archiver running and one chosen channel: post or wait for a message in it | Within about 5 s (first message) the chat shows as read in the Telegram app on another device; a second message within 45 s is acknowledged after the gap, not at once; a message that mentions you keeps its mention badge. (Needs a real Telegram account: not covered by the automated tests.) |
+| Choose a channel that already has unread messages, Save, wait 2-3 minutes without anyone posting | The channel becomes read on its own (the archiver log shows `Auto-read sweep: 1 chosen chat(s) have unread messages` and then `Auto-read: chat ... marked as read up to message ...`). |
 | Before running `scripts/migrate_archives.py`, open Auto-read | The pop-up says the archive needs updating; nothing is acted on. |
 | Open Admin on a screen wider than ~1000 px | Users on the left and Invites on the right, side by side; narrower than that they stack. |
 | Open a wrong address (404) | The folder is upright (taller than wide), not squashed, in both themes. |

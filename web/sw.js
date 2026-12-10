@@ -141,9 +141,10 @@
  * v80 (Settings hub, Health folded in): ADDED js/lib/health-strip.js; REMOVED js/views/health.js (the Health tab is gone);
  * changed js/views/settings.js, js/app.js, index.html, css/base.css and i18n/{en,uk}.js.
  * v81 (Auto-read): ADDED js/lib/chat-picker.js; changed js/views/settings.js, js/lib/errors.js, css/base.css and i18n/{en,uk}.js.
+ * v82 (Auto-read sweep): changed i18n/{en,uk}.js only (the description now says the chats are checked about once a minute).
  */
 
-const CACHE_NAME = "televault-shell-v81";
+const CACHE_NAME = "televault-shell-v82";
 const SHELL_FILES = [
   "/",
   "/index.html",

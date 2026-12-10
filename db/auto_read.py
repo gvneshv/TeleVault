@@ -43,6 +43,20 @@ def get_auto_read_chats(conn: Connection) -> list[dict[str, Any]]:
     return [dict(r) for r in rows]
 
 
+def get_active_chat_ids(conn: Connection) -> list[int]:
+    """
+    The chats the live archiver may act on right now: the chosen ones, and only if the owner has accepted the terms (the same rule as is_auto_read_chat()).
+    Empty when the archive has no auto-read tables yet.
+    Used by the periodic sweep in handlers/on_auto_read.py.
+    """
+    if not auto_read_tables_ready(conn):
+        return []
+    rows = conn.execute(
+        sql_text("SELECT c.chat_id FROM auto_read_chats c WHERE EXISTS (SELECT 1 FROM auto_read_settings s WHERE s.id = 1) ORDER BY c.created_at, c.chat_id")
+    ).all()
+    return [int(r[0]) for r in rows]
+
+
 # Archives (by database name) known to have the tables, so the probe in is_auto_read_chat() runs once per process.
 # Only a positive answer is remembered: an archive migrated while the archiver runs starts working on the very next message, no restart.
 _archives_with_tables: set[str] = set()

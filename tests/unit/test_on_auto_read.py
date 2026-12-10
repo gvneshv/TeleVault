@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 from sqlalchemy.exc import OperationalError
-from telethon import events
+from telethon import events, types
 
 from handlers import ingest_filter, on_auto_read
 
@@ -28,6 +28,9 @@ class FakeClient:
         self.handler = None
         self.acks: list[tuple[int, dict]] = []
         self.fail_next = 0
+        self.dialogs: list = []  # what messages.getPeerDialogs answers with
+        self.requests: list = []
+        self.unresolvable: set[int] = set()
 
     def on(self, builder):
         def decorator(fn):
@@ -35,6 +38,15 @@ class FakeClient:
             return fn
 
         return decorator
+
+    async def get_input_entity(self, chat_id):
+        if chat_id in self.unresolvable:
+            raise ValueError("unknown chat")
+        return SimpleNamespace(chat_id=chat_id)
+
+    async def __call__(self, request):
+        self.requests.append(request)
+        return SimpleNamespace(dialogs=self.dialogs)
 
     async def send_read_acknowledge(self, chat_id, **kwargs):
         if self.fail_next:
@@ -51,6 +63,7 @@ def message(chat_id, message_id, private=False):
 def fast_and_clean(monkeypatch):
     monkeypatch.setattr(on_auto_read, "FIRST_READ_DELAY_SECONDS", FIRST)
     monkeypatch.setattr(on_auto_read, "MIN_SECONDS_BETWEEN_READS", GAP)
+    monkeypatch.setattr(on_auto_read, "MIN_SECONDS_BETWEEN_ANY_READS", 0.0)
     on_auto_read._reset_state()
     yield
     on_auto_read._reset_state()
@@ -289,3 +302,135 @@ class TestUnreadBarAndFailures:
             run(scenario())
         assert client.acks == []
         assert on_auto_read._tasks == {}
+
+
+# A real-looking channel id: -100 followed by the channel's own id, which is what telethon.utils.get_peer_id() turns a PeerChannel into.
+CHANNEL = -1001000000002
+
+
+def dialog(channel_id, top, read, unread):
+    return SimpleNamespace(peer=types.PeerChannel(channel_id), top_message=top, read_inbox_max_id=read, unread_count=unread)
+
+
+class TestSweep:
+    """The periodic sweep: a chosen chat that is ALREADY unread is read without waiting for a new message (the reason it exists)."""
+
+    @pytest.fixture
+    def active(self, monkeypatch):
+        ids = [CHANNEL]
+        monkeypatch.setattr(on_auto_read, "_active_chat_ids", lambda: ids)
+        monkeypatch.setattr(on_auto_read, "_is_chosen", lambda chat_id: chat_id in ids)
+        return ids
+
+    def test_an_already_unread_chat_is_read_with_no_new_message(self, client, active, stored):
+        client.dialogs = [dialog(1000000002, top=50, read=40, unread=10)]
+
+        async def scenario():
+            n = await on_auto_read.sweep_once(client)
+            await settle(FIRST + 0.05)
+            return n
+
+        assert run(scenario()) == 1
+        assert client.acks == [(CHANNEL, {"max_id": 50})]
+        assert len(client.requests) == 1  # one request for all chosen chats, not one per chat
+
+    def test_a_chat_that_is_fully_read_is_left_alone(self, client, active, stored):
+        client.dialogs = [dialog(1000000002, top=50, read=50, unread=0)]
+
+        async def scenario():
+            n = await on_auto_read.sweep_once(client)
+            await settle(FIRST + 0.05)
+            return n
+
+        assert run(scenario()) == 0
+        assert client.acks == []
+
+    def test_a_chat_that_is_not_chosen_is_left_alone_even_if_telegram_returns_it(self, client, active, stored):
+        client.dialogs = [dialog(1000000009, top=50, read=1, unread=49)]
+
+        async def scenario():
+            n = await on_auto_read.sweep_once(client)
+            await settle(FIRST + 0.05)
+            return n
+
+        assert run(scenario()) == 0
+        assert client.acks == []
+
+    def test_nothing_is_asked_of_telegram_when_no_chat_is_active(self, client, monkeypatch):
+        """No consent or no chosen chats: not even the passive request is made."""
+        monkeypatch.setattr(on_auto_read, "_active_chat_ids", lambda: [])
+
+        assert run(on_auto_read.sweep_once(client)) == 0
+        assert client.requests == []
+
+    def test_an_unresolvable_chat_is_skipped_and_the_others_still_swept(self, client, active, stored):
+        active.append(-1001000000003)
+        client.unresolvable.add(-1001000000003)
+        client.dialogs = [dialog(1000000002, top=7, read=1, unread=6)]
+
+        async def scenario():
+            n = await on_auto_read.sweep_once(client)
+            await settle(FIRST + 0.05)
+            return n
+
+        assert run(scenario()) == 1
+        assert [a[0] for a in client.acks] == [CHANNEL]
+
+    def test_the_sweep_respects_the_gap_after_a_read(self, client, active, stored):
+        """A sweep that finds the chat unread again right after a read waits for the same minimum gap as a live message."""
+        client.dialogs = [dialog(1000000002, top=50, read=40, unread=10)]
+
+        async def scenario():
+            await on_auto_read.sweep_once(client)
+            await settle(FIRST + 0.05)
+            client.dialogs = [dialog(1000000002, top=60, read=50, unread=10)]
+            await on_auto_read.sweep_once(client)
+            await settle(0.02)
+            early = list(client.acks)
+            await settle(GAP + FIRST)
+            return early
+
+        early = run(scenario())
+        assert early == [(CHANNEL, {"max_id": 50})]
+        assert client.acks == [(CHANNEL, {"max_id": 50}), (CHANNEL, {"max_id": 60})]
+
+    def test_many_chats_found_at_once_are_not_read_in_one_burst(self, client, active, stored, monkeypatch):
+        monkeypatch.setattr(on_auto_read, "MIN_SECONDS_BETWEEN_ANY_READS", 0.1)
+        active.extend([-1001000000003, -1001000000004])
+        client.dialogs = [dialog(1000000002, 5, 1, 4), dialog(1000000003, 5, 1, 4), dialog(1000000004, 5, 1, 4)]
+        stamps: list[float] = []
+        original = client.send_read_acknowledge
+
+        async def timed(chat_id, **kw):
+            stamps.append(asyncio.get_running_loop().time())
+            await original(chat_id, **kw)
+
+        client.send_read_acknowledge = timed
+
+        async def scenario():
+            await on_auto_read.sweep_once(client)
+            await settle(FIRST + 0.5)
+
+        run(scenario())
+        assert len(stamps) == 3
+        assert min(b - a for a, b in zip(stamps, stamps[1:])) >= 0.09
+
+    def test_a_failing_sweep_is_logged_and_the_loop_survives(self, client, monkeypatch, caplog):
+        calls = []
+
+        async def broken(c):
+            calls.append(1)
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr(on_auto_read, "sweep_once", broken)
+        monkeypatch.setattr(on_auto_read, "SWEEP_FIRST_DELAY_SECONDS", 0.0)
+        monkeypatch.setattr(on_auto_read, "SWEEP_INTERVAL_SECONDS", 0.02)
+
+        async def scenario():
+            task = asyncio.create_task(on_auto_read.sweep_loop(client))
+            await settle(0.12)
+            task.cancel()
+
+        with caplog.at_level(logging.ERROR):
+            run(scenario())
+        assert len(calls) >= 3

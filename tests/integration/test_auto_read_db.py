@@ -97,6 +97,14 @@ class TestConsentRule:
         assert ar.is_auto_read_chat(archive.conn, -1002) is True
         assert ar.is_auto_read_chat(archive.conn, -5) is False
 
+    def test_the_sweep_lists_chosen_chats_only_after_the_acceptance(self, archive):
+        """get_active_chat_ids() (the periodic sweep's list) follows the same consent rule as is_auto_read_chat()."""
+        archive.conn.execute(sa.text("INSERT INTO auto_read_chats (chat_id, name, chat_type) VALUES (-1002, 'News', 'channel')"))
+        archive.conn.commit()
+        assert ar.get_active_chat_ids(archive.conn) == []
+        ar.save_auto_read(archive.conn, [NEWS, FAMILY], accept_terms=True)
+        assert sorted(ar.get_active_chat_ids(archive.conn)) == [-1002, -5]
+
     def test_an_archive_without_the_tables_acts_on_nothing_and_does_not_raise(self, archive):
         archive.conn.execute(sa.text("DROP TABLE auto_read_chats"))
         archive.conn.execute(sa.text("DROP TABLE auto_read_settings"))
@@ -104,6 +112,7 @@ class TestConsentRule:
         ar._archives_with_tables.discard(archive.name)
         assert ar.is_auto_read_chat(archive.conn, -1002) is False
         assert ar.auto_read_tables_ready(archive.conn) is False
+        assert ar.get_active_chat_ids(archive.conn) == []
         # Put them back for the tests that follow (the archive is shared and only truncated between tests).
         archive.conn.execute(sa.text("CREATE TABLE auto_read_chats (chat_id bigint primary key, name text, chat_type text not null check (chat_type in ('group','supergroup','channel')), created_at timestamptz not null default now())"))
         archive.conn.execute(sa.text("CREATE TABLE auto_read_settings (id smallint primary key check (id = 1), terms_accepted_at timestamptz not null)"))
