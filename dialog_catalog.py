@@ -87,6 +87,20 @@ def read_catalog(user_id: int) -> dict[str, Any] | None:
     return {"updated_at": updated_at if isinstance(updated_at, str) else None, "chats": chats}
 
 
+def find_chat(user_id: int, chat_id: int) -> dict[str, Any] | None:
+    """
+    The snapshot's entry for `chat_id` ({chat_id, name, chat_type}), or None when there is no snapshot or the chat is not in it.
+
+    This is how the API checks that a chat the browser names really is in THE CALLER'S OWN Telegram chat list before a rule is stored for a chat the archive has never seen
+    (blocking or ignoring a chat before its first message, api/routes/ingest.py):
+    the client supplies an id, never a name, and an id that is not in the owner's list is refused.
+    """
+    catalog = read_catalog(user_id)
+    if catalog is None:
+        return None
+    return next((c for c in catalog["chats"] if c["chat_id"] == chat_id), None)
+
+
 def write_catalog(user_id: int, chats: list[dict[str, Any]]) -> Path:
     """
     Replace the account's snapshot with `chats`, atomically: the API (another process) sees the old file or the new one, never half of one.

@@ -46,7 +46,8 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.exc import ProgrammingError
 
 import db
-from api.dependencies import get_archive_connection, get_archive_write_connection
+import dialog_catalog
+from api.dependencies import get_archive_connection, get_archive_write_connection, get_current_user
 from api.schemas import (
     BlockedChatOut,
     BlockedChatRemovedOut,
@@ -57,6 +58,7 @@ from api.schemas import (
     IgnoreRulesOut,
 )
 from db.read_queries import get_blocked_chats, get_chat, get_ignore_rules
+from utils.security import DecodedAccessToken
 from utils.validation import (
     IGNORE_RULE_MAX_CHATS,
     IGNORE_RULE_MAX_COUNT,
@@ -96,6 +98,22 @@ def _needs_migrated_archive():
         ) from exc
 
 
+def _known_chat(conn: Connection, user_id: int, chat_id: int, canonical: int) -> dict[str, Any] | None:
+    """
+    The {name, ...} to copy into a rule for this chat, or None when the chat is unknown.
+
+    Known means: the archive has the chat (by its canonical id),
+    OR the chat is in the caller's own Telegram chat list (the snapshot the archiver, or the linking step, published - dialog_catalog.py).
+    The second door exists so a chat can be blocked or ignored BEFORE its first message is ever archived:
+    both rule tables copy the name and have no foreign key to `chats`, so nothing else needs the chat row.
+    The client still supplies only an id; a name always comes from our own records, and an id outside the owner's list is refused.
+    """
+    chat = get_chat(conn, canonical)
+    if chat is not None:
+        return chat
+    return dialog_catalog.find_chat(user_id, chat_id)
+
+
 @router.get(
     "/blocklist",
     response_model=BlocklistOut,
@@ -113,12 +131,16 @@ def list_blocklist(conn: Connection = Depends(get_archive_connection)) -> dict[s
     response_model=BlockedChatOut,
     summary="Stop archiving a chat",
 )
-def block_chat(chat_id: int = _ChatId, conn: Connection = Depends(get_archive_write_connection)) -> dict[str, Any]:
+def block_chat(
+    chat_id: int = _ChatId,
+    conn: Connection = Depends(get_archive_write_connection),
+    current: DecodedAccessToken = Depends(get_current_user),
+) -> dict[str, Any]:
     """
     Block a chat: from the next message on it is neither archived nor edit-tracked. Already-archived messages are untouched.
 
     Idempotent - blocking a chat that is already blocked returns its existing rule. Otherwise:
-        404 "chat_not_found" - the archive has never seen this chat (only chats it already knows can be blocked)
+        404 "chat_not_found" - the chat is neither in the archive nor in the account's own Telegram chat list (see _known_chat)
         409 "blocklist_full" - the account is at INGEST_BLOCKLIST_MAX_COUNT rules
     `chat_id` may be an old id of a group that has since become a supergroup; the rule is stored under the current one.
     """
@@ -130,11 +152,11 @@ def block_chat(chat_id: int = _ChatId, conn: Connection = Depends(get_archive_wr
         if existing is not None:
             return existing
 
-        chat = get_chat(conn, canonical)
+        chat = _known_chat(conn, current["user_id"], chat_id, canonical)
         if chat is None:
             raise HTTPException(
                 status_code=404,
-                detail={"message": f"Chat {chat_id} is not in the archive, so it cannot be blocked.", "reason": "chat_not_found"},
+                detail={"message": f"Chat {chat_id} is not in the archive or in your Telegram chat list, so it cannot be blocked.", "reason": "chat_not_found"},
             )
         if len(rules) >= INGEST_BLOCKLIST_MAX_COUNT:
             raise HTTPException(
@@ -199,13 +221,17 @@ def list_ignore_rules(conn: Connection = Depends(get_archive_connection)) -> dic
     status_code=201,
     summary="Stop archiving messages that contain a phrase",
 )
-def add_ignore_rule(body: IgnoreRuleIn, conn: Connection = Depends(get_archive_write_connection)) -> dict[str, Any]:
+def add_ignore_rule(
+    body: IgnoreRuleIn,
+    conn: Connection = Depends(get_archive_write_connection),
+    current: DecodedAccessToken = Depends(get_current_user),
+) -> dict[str, Any]:
     """
     Add a rule: from the next message on, a plain-text message containing `pattern` (ignoring case) is neither archived nor edit-tracked,
     in every chat (`all_chats`) or in the chats listed in `chat_ids`.
     Already-archived messages are untouched.
 
-        404 "chat_not_found"       - a listed chat has never been seen by the archive
+        404 "chat_not_found"       - a listed chat is neither in the archive nor in the account's own Telegram chat list (see _known_chat)
                                      (`chat_ids` may hold an old id of a group that became a supergroup; it is stored under the current one)
         409 "ignore_rule_exists"   - a rule with the same phrase (ignoring case) already exists; remove it first to change where it applies
         409 "ignore_rules_full"    - the account is at IGNORE_RULE_MAX_COUNT rules
@@ -224,11 +250,11 @@ def add_ignore_rule(body: IgnoreRuleIn, conn: Connection = Depends(get_archive_w
         chats: dict[int, str | None] = {}
         for chat_id in body.chat_ids:
             canonical = db.queries.resolve_chat_id(conn, chat_id)
-            chat = get_chat(conn, canonical)
+            chat = _known_chat(conn, current["user_id"], chat_id, canonical)
             if chat is None:
                 raise HTTPException(
                     status_code=404,
-                    detail={"message": f"Chat {chat_id} is not in the archive, so a rule cannot be limited to it.", "reason": "chat_not_found"},
+                    detail={"message": f"Chat {chat_id} is not in the archive or in your Telegram chat list, so a rule cannot be limited to it.", "reason": "chat_not_found"},
                 )
             chats[canonical] = chat["name"]
 

@@ -17,6 +17,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
+import dialog_catalog
 from api.dependencies import get_archive_connection, get_archive_write_connection, get_current_user
 from api.process_utils import is_backfill_running
 from api.schemas import ChatOut, ChatOption, ChatPurgedOut, ChatWindowOut, MessageOut, PaginatedResponse, UnreadDismissIn
@@ -88,15 +89,37 @@ def list_chats(
     response_model=list[ChatOption],
     summary="List every chat's id and name, unpaginated",
 )
-def list_chat_options(db: Connection = Depends(get_archive_connection)) -> list[dict[str, Any]]:
+def list_chat_options(
+    include_not_archived: bool = Query(
+        False,
+        description="Also offer the chats of the account's own Telegram chat list that the archive has never stored a message from (for Settings' pickers).",
+    ),
+    db: Connection = Depends(get_archive_connection),
+    current: DecodedAccessToken = Depends(get_current_user),
+) -> list[dict[str, Any]]:
     """
     Return {chat_id, name} for every chat TeleVault has seen, with no pagination.
+
+    With `include_not_archived` the account's published Telegram chat list (dialog_catalog.py) is merged in:
+    the chats the archive has not seen yet, so Settings can offer them ("Chats not archived", ignore rules) before the first message arrives.
+    Archived chats keep the name the archive has; the Messages/Deleted filter does not pass the flag,
+    because filtering by a chat with no stored messages is pointless.
+    Without a published list the answer is simply the archived chats.
 
     Powers the chat-filter dropdown on the Messages/Deleted views,
     which needs the full list to build its checkbox options - unlike GET /api/chats, this is not meant for a paginated sidebar.
     Registered ahead of /chats/{chat_id} below so "options" is matched as this literal path, not swallowed as an attempted (and invalid) {chat_id} value.
     """
-    return get_chat_options(db)
+    options = get_chat_options(db)
+    if not include_not_archived:
+        return options
+    catalog = dialog_catalog.read_catalog(current["user_id"])
+    if catalog is None:
+        return options
+    known = {o["chat_id"] for o in options}
+    options = options + [{"chat_id": c["chat_id"], "name": c["name"]} for c in catalog["chats"] if c["chat_id"] not in known]
+    options.sort(key=lambda o: (o["name"] is None, (o["name"] or "").casefold(), o["chat_id"]))
+    return options
 
 
 @router.get(

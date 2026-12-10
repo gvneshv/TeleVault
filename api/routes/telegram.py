@@ -63,6 +63,7 @@ it will silently misbehave otherwise (a send-code handled by worker A and the ma
 import asyncio
 import logging
 import time
+from typing import Any
 
 from cryptography.fernet import InvalidToken
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -81,6 +82,7 @@ from telethon.sessions import StringSession
 from telethon.tl.custom.qrlogin import QRLogin
 
 import control_db
+import dialog_catalog
 from api.dependencies import get_control_db, get_current_user
 from api.process_utils import running_process_reason
 from utils.worker_paths import backfill_status_path, heartbeat_path
@@ -251,6 +253,31 @@ def _reason(status_code: int, message: str, reason: str) -> HTTPException:
     return HTTPException(status_code=status_code, detail={"message": message, "reason": reason})
 
 
+# The longest the linking request waits for Telegram's chat list (see _publish_chat_list).
+CHAT_LIST_TIMEOUT_SECONDS = 15.0
+
+
+async def _publish_chat_list(user_id: int, client: Any) -> None:
+    """
+    Right after sign-in, while this request still holds the one live client, store the account's Telegram chat list (dialog_catalog.py).
+
+    Why here: the chat pickers in Settings (chats not to archive, ignore rules, backfill, auto-read)
+    are fed by that list, and until now it appeared only once the archiver had run for a minute.
+    Taking it at the moment of linking lets the owner choose what NOT to archive before pressing Start, so the first messages are already filtered.
+    It is the same passive request the archiver makes at start-up (iter_dialogs); nothing is read, marked or sent.
+
+    Best effort and bounded: publish_dialogs() logs and swallows its own errors,
+    and a slow list is abandoned after CHAT_LIST_TIMEOUT_SECONDS (the archiver publishes it later anyway).
+    Linking must never fail or hang because of this.
+    """
+    try:
+        await asyncio.wait_for(dialog_catalog.publish_dialogs(client, user_id), timeout=CHAT_LIST_TIMEOUT_SECONDS)
+    except asyncio.TimeoutError:
+        logger.warning("Telegram's chat list took longer than %.0f s after linking; the archiver will publish it once it runs.", CHAT_LIST_TIMEOUT_SECONDS)
+    except Exception:
+        logger.warning("Could not store the chat list after linking; the archiver will publish it once it runs.")
+
+
 async def _save_session_and_discard(user_id: int, pending: _PendingLink, control_conn: Connection) -> None:
     """
     The one place a freshly signed-in client becomes a saved account session - shared by the code flow (confirm()) and the QR flow (qr_poll()).
@@ -264,6 +291,7 @@ async def _save_session_and_discard(user_id: int, pending: _PendingLink, control
     # assert narrows that for the type checker (see set_credentials()'s own comment on this exact pattern, above).
     assert encrypted_session is not None
     control_db.queries.set_telegram_session(control_conn, user_id, encrypted_session)
+    await _publish_chat_list(user_id, pending.client)
     await _discard_pending_link(user_id)
 
 
