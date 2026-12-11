@@ -13,12 +13,9 @@
  *
  * Switching BACK to a data tab (chats, stats, and Settings for its status strip) re-fetches it quietly (each view's refresh*View(), see lib/refresh.js),
  * so what the live archiver stored in the meantime shows up without a page reload.
- * The Chats tab ALSO refreshes itself every few seconds while it is visible (chat-view.js, LIVE_REFRESH_MS),
- * through the same function and under the same rule:
- * it redraws only when the server's answer differs, and keeps the scroll position -
- * a list that rewrites itself while someone is reading it would be worse than none.
- * Stats (every 60 s, startAutoRefresh below) and the Settings status strip (every 30 s, in views/settings.js)
- * refresh themselves the same way while their tab is visible.
+ * The Chats tab ALSO refreshes itself every few seconds while it is visible (chat-view.js, LIVE_REFRESH_MS), through the same function and under the same rule:
+ * it redraws only when the server's answer differs, and keeps the scroll position - a list that rewrites itself while someone is reading it would be worse than none.
+ * Stats (every 60 s, startAutoRefresh below) and the Settings status strip (every 30 s, in views/settings.js) refresh themselves the same way while their tab is visible.
  * (The Health tab was folded into that strip: it was four lines on an otherwise empty page.)
  * The Admin tab is the exception to both:
  * its nav button, its section, AND its module (views/admin.js, loaded via dynamic import()) only come into existence for the admin account -
@@ -37,6 +34,7 @@ import "./archiver-toggle.js";
 import { initStatsView, refreshStatsView } from "./views/stats.js";
 import { initBackfillView } from "./views/backfill.js";
 import { initSettingsView, refreshSettingsView } from "./views/settings.js";
+import { initGuideView } from "./views/guide.js";
 import { t } from "./i18n.js";
 import { logout, isAdmin, fetchCurrentUser } from "./lib/auth.js";
 import { renderIcons, setIcon } from "./lib/icons.js";
@@ -134,7 +132,7 @@ function wasReloaded() {
 
 // The tabs worth coming back to after a reload.
 // "admin" is left out: its tab is added after the account is known, so it cannot be shown yet.
-const RESTORABLE_VIEWS = ["chats", "stats", "backfill", "settings"];
+const RESTORABLE_VIEWS = ["chats", "stats", "backfill", "settings", "guide"];
 const VIEW_KEY = "televault:view";
 
 /** Remember the open tab for this browser tab only (sessionStorage), so a reload can come back to it.
@@ -195,6 +193,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // Clicking the tab you are already on counts as a revisit too, which doubles as a cheap manual refresh.
     if (isRevisit) VIEW_REFRESHERS[viewName]?.();
     if (viewName === "settings") initSettingsView();
+    if (viewName === "guide") initGuideView();
     if (viewName === "admin") {
       // Dynamic import: a non-admin's browser never even requests this file through the app.
       import("./views/admin.js")

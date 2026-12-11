@@ -144,9 +144,12 @@
  * v82 (Auto-read sweep): changed i18n/{en,uk}.js only (the description now says the chats are checked about once a minute).
  * v83 (chat list before the first message): changed js/views/settings.js (the two pickers pass include_not_archived),
  * js/lib/errors.js and i18n/{en,uk}.js (the "database not set up" message).
+ * v84 (Guide tab): ADDED js/views/guide.js and js/lib/guide-content.js (both in SHELL_FILES);
+ * changed index.html, js/app.js, js/lib/icons.js, css/base.css and i18n/{en,uk}.js.
+ * Screenshots under /img/guide/ are deliberately NOT precached: they load lazily and a missing one hides itself.
  */
 
-const CACHE_NAME = "televault-shell-v83";
+const CACHE_NAME = "televault-shell-v84";
 const SHELL_FILES = [
   "/",
   "/index.html",
@@ -188,6 +191,8 @@ const SHELL_FILES = [
   "/js/views/stats.js",
   "/js/views/backfill.js",
   "/js/views/settings.js",
+  "/js/views/guide.js",
+  "/js/lib/guide-content.js",
   "/js/views/telegram-setup.js",
   "/js/views/login.js",
   "/js/views/register.js",

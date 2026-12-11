@@ -60,6 +60,9 @@
         <li><button class="app-nav__link" data-view="settings" data-i18n-title="nav.settings">
           <span class="nav-icon" data-icon="settings"></span><span class="nav-label" data-i18n="nav.settings">Settings</span>
         </button></li>
+        <li><button class="app-nav__link" data-view="guide" data-i18n-title="nav.guide">
+          <span class="nav-icon" data-icon="guide"></span><span class="nav-label" data-i18n="nav.guide">Guide</span>
+        </button></li>
         <!-- The Admin tab is deliberately NOT in this file: app.js creates it (mountAdminTab) only once the signed-in account is confirmed to be the admin,
              so a non-admin's DOM never contains it.
              See that function for what this does and doesn't protect. -->
@@ -141,6 +144,12 @@
         <h1 data-i18n="nav.settings">Settings</h1>
         <!-- Populated by js/views/settings.js -->
         <div id="settings-root"></div>
+      </section>
+
+      <section class="app-view" data-view="guide" hidden>
+        <h1 data-i18n="nav.guide">Guide</h1>
+        <!-- Populated by js/views/guide.js -->
+        <div id="guide-root"></div>
       </section>
 
       <footer class="site-footer">

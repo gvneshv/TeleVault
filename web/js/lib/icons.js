@@ -28,6 +28,16 @@ const ICONS = {
   deleted: [
     ["path", { d: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" }],
   ],
+  // lucide: book-open
+  guide: [
+    ["path", { d: "M12 7v14" }],
+    [
+      "path",
+      {
+        d: "M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z",
+      },
+    ],
+  ],
   stats: [["path", { d: "M5 20V10M12 20V4M19 20v-7" }]],
   health: [["path", { d: "M3 12h4l2-6 4 12 2-6h6" }]],
   settings: [

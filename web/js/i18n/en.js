@@ -346,7 +346,8 @@ export const en = {
   "settings.blocklistRemoving": "Unblocking…",
   "settings.blocklistEmpty":
     "No chat is blocked - every chat is being archived.",
-  "settings.blocklistNoChats": "No archived chats to choose from yet.",
+  "settings.blocklistNoChats":
+    "No chats to choose from yet. Your Telegram chats appear here once Telegram is linked.",
   "settings.blocklistShowAll": "Show all blocked chats ({n})",
   "settings.blocklistHide": "Hide blocked chats",
   "settings.blocklistBlocked": "Chat blocked.",
@@ -372,7 +373,7 @@ export const en = {
   "settings.ignoreScopeSelected": "Only these chats",
   "settings.ignoreFilterPlaceholder": "Search chats…",
   "settings.ignoreNoChats":
-    "No archived chats to choose from yet, so a rule can only apply to all chats.",
+    "No chats to choose from yet (your Telegram chats appear once Telegram is linked), so a rule can only apply to all chats.",
   "settings.ignoreAdd": "Add rule",
   "settings.ignoreAdding": "Adding…",
   "settings.ignoreRemove": "Remove",
@@ -626,7 +627,7 @@ export const en = {
   "error.archiveOutdated":
     "Your archive database needs updating before this can be saved (blocking a chat, an ignore rule, naming a sender). Ask whoever runs this TeleVault to apply the database update (python scripts/migrate_archives.py).",
   "error.databaseNotMigrated":
-    "The database has not been set up or updated yet. Ask whoever runs this TeleVault to run the database migrations.",
+    "The database has not been set up or updated yet. Ask whoever runs this TeleVault to run the database migrations (see RUNBOOK.md).",
   "error.blocklistFull":
     "The blocked-chats list is full. Unblock a chat first.",
   "error.ignoreRuleExists":
@@ -852,4 +853,146 @@ export const en = {
   "call.disconnected": "disconnected",
   "call.sec": "{n} sec",
   "call.minSec": "{m} min {s} sec",
+
+  // Guide tab (views/guide.js, lib/guide-content.js)
+  "nav.guide": "Guide",
+  "guide.lead":
+    "What each part of TeleVault does and how to use it. Jump to a topic below; every step says where to click.",
+  "guide.tocLabel": "Guide topics",
+
+  "guide.s.start": "Getting started",
+  "guide.s.start.intro": "From an invite to your first archived message.",
+  "guide.start.register.t": "Create your account",
+  "guide.start.register.b":
+    "Ask the person who runs this TeleVault for an invite. On the sign-up page enter a username, a password and the invite token, tick the agreement and continue.\nThe very first account on a new installation uses the bootstrap token instead and becomes the admin.",
+  "guide.start.link.t": "Link your Telegram account",
+  "guide.start.link.w": "Set up Telegram page, shown right after sign-up",
+  "guide.start.link.b":
+    "First enter your own Telegram API ID and API hash (you get them at my.telegram.org). Then scan the QR code with Telegram on your phone; the phone-number-and-code way is under the QR code.\nOnly scan a code you generated yourself, on this page.",
+  "guide.start.archive.t": "Create your archive",
+  "guide.start.archive.b":
+    "Press Create archive database. Every account gets its own database, separate from everyone else's on this installation. When it says everything is set, continue to Chats.",
+  "guide.start.block.t": "Choose what not to archive, before you start",
+  "guide.start.block.w": "Settings → Chats not archived",
+  "guide.start.block.b":
+    "Right after linking, the list shows your Telegram chats and channels. Pick a chat and press Stop archiving for each one you do not want stored, so even the first messages are filtered.\nAnything that arrives while a chat is blocked is never stored.",
+  "guide.start.run.t": "Start the archiver",
+  "guide.start.run.w": "Bottom of the left menu: the Start button",
+  "guide.start.run.b":
+    "Nothing is archived until the archiver is running. Press Start; the button then shows Archiver running. It keeps running in the background and records new messages as they arrive.",
+
+  "guide.s.reading": "Reading your archive",
+  "guide.s.reading.intro":
+    "Chats, messages, deleted and edited messages, files.",
+  "guide.reading.chats.t": "Open a chat",
+  "guide.reading.chats.w": "Chats tab",
+  "guide.reading.chats.b":
+    "The list on the left holds every archived chat. Type in Search chats… to narrow it, then click a chat to read it. A chat with unread messages shows how many; a bar marks where the unread ones start.\nThe archive is read-only: nothing here sends or changes anything on Telegram.",
+  "guide.reading.modes.t": "Chats, Messages, Deleted",
+  "guide.reading.modes.b":
+    "The switch above the list changes what it shows. Chats lists conversations. Messages lists the latest messages from all chats together, and Deleted lists only the messages that were deleted, whichever chat they were in.",
+  "guide.reading.deleted.t": "See what was deleted",
+  "guide.reading.deleted.b":
+    "A message deleted on Telegram stays in your archive and is marked Deleted with the time. Inside a chat, the filter Which messages to show lets you pick All, Edited or Deleted.\nMessages deleted before TeleVault first saw them cannot be recovered.",
+  "guide.reading.search.t": "Search and jump inside a chat",
+  "guide.reading.search.b":
+    "Search in this chat… finds messages by their words. Jump to a date opens the chat at that day. File type narrows the chat to messages that carry photos, videos, voice messages, audio or other files.",
+  "guide.reading.edits.t": "Edited messages",
+  "guide.reading.edits.b":
+    "A message that was edited shows Edited and how many times. Open it to see the Original and every earlier version, each with its time.",
+  "guide.reading.files.t": "Photos, videos and other files",
+  "guide.reading.files.b":
+    "Photos appear in the chat by themselves. Videos, voice messages and audio play when you click them. PDF and plain-text files open in the browser; every other kind can only be saved. If a file is missing, its label says why (waiting, switched off, too large, no longer on Telegram).",
+
+  "guide.s.choose": "Choosing what is saved",
+  "guide.s.choose.intro": "Everything is saved unless you say otherwise.",
+  "guide.choose.blocklist.t": "Stop archiving a chat",
+  "guide.choose.blocklist.w":
+    "Settings → Chats not archived, or Block this chat in a chat's header",
+  "guide.choose.blocklist.b":
+    "A blocked chat is no longer archived: no new messages and no edits. What was archived before stays. Archive again turns it back on, but messages that arrived while it was blocked are gone for good.\nThe effect starts with the next message; no restart is needed.",
+  "guide.choose.ignore.t": "Ignore messages with a phrase",
+  "guide.choose.ignore.w": "Settings → Ignore rules",
+  "guide.choose.ignore.b":
+    "Type a phrase and choose where it applies: all chats, or only the chats you tick. A message containing the phrase is not stored. Rules apply to new messages from the moment you add them.",
+  "guide.choose.files.t": "Choose which files are stored",
+  "guide.choose.files.w": "Settings → Files",
+  "guide.choose.files.b":
+    "Tick the kinds of files saved on the server's disk: photos, videos, voice messages, audio and other files. A kind you switch off is still noted in the chat but its file is not downloaded. Message text has its own tick here too.\nSwitching a kind back on also downloads the files that were held back.",
+
+  "guide.s.backfill": "Backfill: older history",
+  "guide.s.backfill.intro":
+    "The live archiver only records what arrives while it runs.",
+  "guide.backfill.what.t": "Fill in older messages",
+  "guide.backfill.what.w": "Backfill tab",
+  "guide.backfill.what.b":
+    "Backfill walks the history Telegram still holds and archives what TeleVault has not seen. Choose a chat (or all chats except blocked ones), choose what to fetch (messages and files, text only, or files only), optionally set a limit per chat, then press Start backfill.\nIt is useful right after your first setup. The archiver must be running.",
+  "guide.backfill.limits.t": "Waiting times and the history table",
+  "guide.backfill.limits.b":
+    "Telegram limits how fast history can be read, so a run can pause and a new one may have to wait (the page shows the countdown). Run history lists every run with its status, stored and skipped messages and its duration. You can cancel a run that is going.",
+
+  "guide.s.autoread": "Auto-read",
+  "guide.s.autoread.intro":
+    "An optional feature that acts on your real Telegram account.",
+  "guide.autoread.what.t": "What it does and what you accept",
+  "guide.autoread.what.w": "Settings → Telegram → Auto-read",
+  "guide.autoread.what.b":
+    "For the channels and groups you choose, TeleVault marks the chat as read up to its newest message, which is the same as opening the chat and reading everything. It checks about once a minute, and reads each chat at most about once a minute.\nBecause it acts as you, you must tick the agreement first; the time you accepted is recorded and shown.",
+  "guide.autoread.choose.t": "Choose the chats",
+  "guide.autoread.choose.b":
+    "After you tick the agreement, search the list and tick channels and groups (up to 50). Private chats cannot be chosen, so nobody gets read receipts from you. Save is active only when your choice differs from what is saved; Cancel leaves everything as it was.",
+
+  "guide.s.storage": "Storage and cleanup",
+  "guide.s.storage.intro":
+    "Keeping the disk under control, and deleting on purpose.",
+  "guide.storage.usage.t": "See how much space is used",
+  "guide.storage.usage.w": "Settings → Files",
+  "guide.storage.usage.b":
+    "The card shows Storage used against its limit, how many files are saved and how many are waiting. Files that could not be saved can be tried again from here.",
+  "guide.storage.cleanup.t": "Delete old messages automatically",
+  "guide.storage.cleanup.w": "Settings → Automatic cleanup",
+  "guide.storage.cleanup.b":
+    "Off by default. When on, messages older than the number of months you choose are deleted once a day, and it first shows how many would go. Deleting cannot be undone. It runs only while the archiver is running.",
+  "guide.storage.delete.t": "Delete stored data",
+  "guide.storage.delete.w":
+    "Settings → Delete all stored data, or Delete stored data for one chat",
+  "guide.storage.delete.b":
+    "This empties the archive, or one chat, for good: messages, edit history and deleted-message copies. Read the confirmation carefully. Your TeleVault account is not deleted, and new messages are stored again as usual.",
+
+  "guide.s.account": "Your account and safety",
+  "guide.s.account.intro":
+    "Status, Telegram devices, appearance and the admin tools.",
+  "guide.account.status.t": "The status strip",
+  "guide.account.status.w": "Top of Settings",
+  "guide.account.status.b":
+    "It shows at a glance whether the archive database is readable, the Telegram session exists, and the archiver is running. It refreshes by itself.",
+  "guide.account.devices.t": "Review Telegram devices",
+  "guide.account.devices.w": "Settings → Telegram devices",
+  "guide.account.devices.b":
+    "Press Show my devices to see every device signed in to your Telegram account, the same list as in Telegram's own settings, and end the ones you do not recognise. Every time you link TeleVault another entry appears, so old ones pile up. Stop the archiver and any backfill first.",
+  "guide.account.look.t": "Language, theme and the menu",
+  "guide.account.look.b":
+    "At the bottom of the left menu you can switch the language (English or Ukrainian), switch between light and dark, and log out. The arrow at the top collapses the menu. In your browser's menu you can install TeleVault as an app.",
+  "guide.account.admin.t": "For the admin: users and invites",
+  "guide.account.admin.w": "Admin tab (only the admin account sees it)",
+  "guide.account.admin.b":
+    "Create invite makes a one-time token with an expiry time; give it to the person you invite. The Users list shows each account and whether Telegram and the archive are set up, and lets you Lock, Unlock or Delete an account.",
+
+  "guide.s.trouble": "When something looks wrong",
+  "guide.s.trouble.intro": "The usual causes and what to press.",
+  "guide.trouble.stopped.t": "Nothing new appears: the archiver is stopped",
+  "guide.trouble.stopped.b":
+    "The button at the bottom of the left menu says Archiver stopped. Press Start. Messages sent while it was stopped can be filled in later with Backfill, except ones that were deleted in the meantime.",
+  "guide.trouble.ended.t": "The Telegram session ended",
+  "guide.trouble.ended.b":
+    "If the status strip says the Telegram session ended, the device was removed in Telegram's settings or Telegram signed it out. Open Set up Telegram and link again.",
+  "guide.trouble.nofile.t": "A file does not open or is missing",
+  "guide.trouble.nofile.b":
+    "The label under the message tells you why: waiting to be saved, not saved because that kind is switched off, too large to save, storage limit reached, no longer available on Telegram, or saving failed. Settings → Files can switch a kind back on and try again.",
+  "guide.trouble.nochats.t": "The chat pickers are empty",
+  "guide.trouble.nochats.b":
+    "The lists of Telegram chats appear after Telegram is linked. If a list is empty, wait about a minute after starting the archiver and open the page again.",
+  "guide.trouble.dberror.t": "“The database has not been set up”",
+  "guide.trouble.dberror.b":
+    "This is a server-side step that was skipped, not something you did. Tell whoever runs this TeleVault: the database migrations need to be run (see RUNBOOK.md).",
 };
