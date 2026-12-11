@@ -178,6 +178,7 @@ Needs the web UI, an archive that holds a chat, and a real archiver for the owne
 | Choose a channel that already has unread messages, Save, wait 2-3 minutes without anyone posting | The channel becomes read on its own (the archiver log shows `Auto-read sweep: 1 chosen chat(s) have unread messages` and then `Auto-read: chat ... marked as read up to message ...`). |
 | Before running `scripts/migrate_archives.py`, open Auto-read | The pop-up says the archive needs updating; nothing is acted on. |
 | Open Admin on a screen wider than ~1000 px | Users on the left and Invites on the right, side by side; narrower than that they stack. |
+| Open the Guide tab (book icon after Settings), in English and Ukrainian, on a desktop and a phone | 8 contents buttons jump to their sections; every step is numbered; steps with a "where" line show it in red; no broken-image icon anywhere (a missing screenshot is simply absent; with only `web/img/guide/en/` filled, the Ukrainian page shows the English pictures); switching language redraws the page. |
 | Open a wrong address (404) | The folder is upright (taller than wide), not squashed, in both themes. |
 
 ### C7. Per-account workers - `telethon.py`/`backfill.py`

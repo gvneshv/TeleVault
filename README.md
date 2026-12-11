@@ -333,12 +333,14 @@ televault/
 │   │   │   ├── dom.js
 │   │   │   ├── errors.js
 │   │   │   ├── health-strip.js  # The status strip at the top of Settings (the former Health tab)
+│   │   │   ├── guide-content.js # Guide tab structure: section/step/screenshot ids only (the words are i18n strings)
 │   │   │   ├── media-view.js    # Files in the chat view: boxes, players, names, notes about files that were not saved
 │   │   │   ├── pagination.js
 │   │   │   └── router.js        # Hash routes of the chat view (#/chats/<id>[/m/<messageId>]), ids only
 │   │   ├── views/              # One controller per nav tab
 │   │   │   ├── backfill.js
 │   │   │   ├── chat-view.js     # Chats tab: panel (chats / messages / deleted + search) and the read-only conversation
+│   │   │   ├── guide.js         # Guide tab: themed how-to sections with the owner's screenshots (web/img/guide/<lang>/)
 │   │   │   ├── settings.js      # Settings hub: status strip, grouped tiles, pop-up sections
 │   │   │   └── stats.js
 │   │   ├── app.js              # Entry point, loaded as an ES module - routes between views

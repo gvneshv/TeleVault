@@ -9,6 +9,14 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added - a Guide tab: what each part of the app does and how to use it, in English and Ukrainian
+
+- **What it is:** a new tab in the left menu (after Settings) with 8 themed sections: Getting started, Reading the archive, Choosing what is saved, Backfill, Auto-read, Storage and cleanup, Your account and safety, When something looks wrong. Each step has a number, a title, a "where to click" line when needed, a short text and an optional screenshot. A contents row at the top jumps to a section.
+- **Static, nothing to fetch:** the structure (ids only) is `web/js/lib/guide-content.js`, the words are i18n strings (`guide.*` in `en.js` and `uk.js`), the page is `web/js/views/guide.js`. No API, no database, no change to the archiving logic.
+- **Screenshots are the owner's:** a step with a picture shows `/img/guide/<language>/<shot id>.png` (folders `web/img/guide/en/` and `web/img/guide/uk/`). A picture that is missing never shows as a broken image: the Ukrainian page tries the English picture first, then hides the figure, so the guide reads fine while the screenshots are made one by one. Pictures are lazy-loaded and deliberately NOT in the service worker's cache list. The shot list (page, clicks, what to circle) is a project document.
+- **Also:** the two empty-list messages of the Settings pickers no longer say "No archived chats" (wrong since the chat list is fetched at linking); they now say the list appears once Telegram is linked. `sw.js` cache is `v84` (new files `guide.js` and `guide-content.js` are in `SHELL_FILES`).
+- **Tests:** `tests/unit/test_guide_js.py` (13): every guide string exists in both languages, no stray "where" line, unique screenshot ids and per-language URLs, both pages render every step and picture, text escaping, the service-worker list, the nav wiring.
+
 ### Added - your Telegram chat list is available right after linking, so chats can be blocked before their first message
 
 Until now the pickers in Settings ("Chats not archived", "Ignore rules") offered only chats the archive had already stored a message from, so nothing could be blocked from the very first message: the owner had to start the archiver, wait for a message in each chat, and only then block it.
@@ -1189,7 +1197,6 @@ either, so TeleVault also cannot tell "deleted for me" from "deleted for everyon
 ### Ideas (not scheduled)
 
 - **Fun statistics about auto-read** (owner, 2026-12-10): for example how many chats and messages were marked as read automatically (a counter per chat and in total, maybe "time saved"). Needs a small table or counters written by `handlers/on_auto_read.py` after each successful read (the unread count is available from the chat-list request the sweep already makes), and a tile or a line on the Stats view. Privacy: counts only, never text.
-- **A "Guide" tab** (owner, 2026-12-10): a page in the left menu that explains what each part of the app does and how, in both languages, divided by theme, with screenshots the owner makes (circled or highlighted). The structure and the list of screenshots are proposed in the chat; nothing is built.
 
 ### Planned - Last (owner's decision 2026-11-16; reordered 2026-12-08)
 
