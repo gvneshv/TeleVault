@@ -12,7 +12,7 @@ import { t, getCurrentLang } from "../i18n.js";
 import { escapeHtml } from "../lib/dom.js";
 import { GUIDE, sectionKey, stepKey, shotUrl } from "../lib/guide-content.js";
 
-const guideViewState = { initialized: false };
+const guideViewState = { initialized: false, topObserver: null };
 
 /** "a\nb" -> two paragraphs, each escaped. */
 function paragraphs(text) {
@@ -65,7 +65,36 @@ export function renderGuideHtml(lang = getCurrentLang()) {
   return `
     <p class="guide-lead">${escapeHtml(t("guide.lead"))}</p>
     <nav class="guide-toc" aria-label="${escapeHtml(t("guide.tocLabel"))}"><ul>${toc}</ul></nav>
-    ${sections}`;
+    ${sections}
+    <button type="button" class="guide-top" data-guide-top hidden aria-label="${escapeHtml(t("guide.backToTop"))}" title="${escapeHtml(t("guide.backToTop"))}">&#8593;</button>`;
+}
+
+/**
+ * The "back to top" button: shown only once the contents row has scrolled out of view, and scrolls the whole tab back to its heading.
+ * An IntersectionObserver instead of a scroll listener because the scrolling element differs by screen size
+ * (the content pane on a desktop, the page on a phone) and scroll events do not bubble.
+ * The button is `position: sticky` (base.css), so it stays in the corner of whichever one scrolls.
+ */
+function wireBackToTop(root) {
+  guideViewState.topObserver?.disconnect();
+  guideViewState.topObserver = null;
+  const button = root.querySelector("[data-guide-top]");
+  const toc = root.querySelector(".guide-toc");
+  if (!(button instanceof HTMLElement) || !toc) return;
+  button.addEventListener("click", () => {
+    (root.closest(".app-view") ?? root).scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
+  });
+  if (typeof IntersectionObserver === "undefined") {
+    button.hidden = false; // no observer (very old browser): always visible beats never visible
+    return;
+  }
+  guideViewState.topObserver = new IntersectionObserver((entries) => {
+    for (const entry of entries) button.hidden = entry.isIntersecting;
+  });
+  guideViewState.topObserver.observe(toc);
 }
 
 /** Wire the contents buttons and the picture fallbacks inside `root`. */
@@ -78,6 +107,7 @@ function attach(root, lang) {
       target?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
   });
+  wireBackToTop(root);
   root.querySelectorAll(".guide-step__shot img").forEach((img) => {
     let triedEnglish = lang === "en";
     img.addEventListener("error", () => {

@@ -859,6 +859,7 @@ export const en = {
   "guide.lead":
     "What each part of TeleVault does and how to use it. Jump to a topic below; every step says where to click.",
   "guide.tocLabel": "Guide topics",
+  "guide.backToTop": "Back to top",
 
   "guide.s.start": "Getting started",
   "guide.s.start.intro": "From an invite to your first archived message.",

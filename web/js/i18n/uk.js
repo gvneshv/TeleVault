@@ -863,6 +863,7 @@ export const uk = {
   "guide.lead":
     "Що робить кожна частина TeleVault і як нею користуватися. Оберіть тему нижче; у кожному кроці сказано, куди натискати.",
   "guide.tocLabel": "Теми посібника",
+  "guide.backToTop": "Нагору",
 
   "guide.s.start": "Початок роботи",
   "guide.s.start.intro":

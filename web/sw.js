@@ -147,9 +147,10 @@
  * v84 (Guide tab): ADDED js/views/guide.js and js/lib/guide-content.js (both in SHELL_FILES);
  * changed index.html, js/app.js, js/lib/icons.js, css/base.css and i18n/{en,uk}.js.
  * Screenshots under /img/guide/ are deliberately NOT precached: they load lazily and a missing one hides itself.
+ * v85 (Guide back-to-top button): changed js/views/guide.js, css/base.css and i18n/{en,uk}.js.
  */
 
-const CACHE_NAME = "televault-shell-v84";
+const CACHE_NAME = "televault-shell-v85";
 const SHELL_FILES = [
   "/",
   "/index.html",

@@ -52,6 +52,7 @@ process.stdout.write(JSON.stringify({
   sections: content.GUIDE.length, steps, shots, urls: [content.shotUrl("uk", "x"), content.shotUrl("en", "y")],
   missing: { en: missing(en), uk: missing(uk) }, stray: { en: strayWhere(en), uk: strayWhere(uk) },
   navEn: en["nav.guide"], navUk: uk["nav.guide"], pages,
+  backToTop: { en: en["guide.backToTop"], uk: uk["guide.backToTop"] },
   firstTitle: { en: en["guide.s.start"], uk: uk["guide.s.start"] },
 }));
 """
@@ -103,6 +104,23 @@ def test_page_is_translated_per_language(out):
     assert out["firstTitle"]["en"] in out["pages"]["en"]
     assert out["firstTitle"]["uk"] in out["pages"]["uk"]
     assert out["firstTitle"]["uk"] not in out["pages"]["en"]
+
+
+@pytest.mark.parametrize("lang", ["en", "uk"])
+def test_back_to_top_button_starts_hidden_and_is_labelled(out, lang):
+    html = out["pages"][lang]
+    assert html.count("data-guide-top") == 1
+    assert re.search(r"<button[^>]*data-guide-top[^>]* hidden ", html)
+    assert out["backToTop"][lang] in html
+
+
+def test_sw_header_lists_versions_in_ascending_order():
+    # The comment block at the top of sw.js is a changelog; a version appended out of order costs the owner a manual fix each time.
+    sw = (REPO_ROOT / "web" / "sw.js").read_text(encoding="utf-8")
+    header = sw.split("*/", 1)[0]
+    versions = [int(v) for v in re.findall(r"^ \* v(\d+)\b", header, flags=re.M)]
+    assert versions == sorted(versions)
+    assert f'"televault-shell-v{versions[-1]}"' in sw
 
 
 def test_text_is_escaped(out):

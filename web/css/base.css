@@ -4390,6 +4390,26 @@ Its hit area is wider than what is drawn, so it is easy to grab. */
   max-width: 70ch;
 }
 
+.guide-top {
+  position: sticky;
+  bottom: 16px;
+  float: right;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--color-border);
+  background: var(--color-seal);
+  color: #fff;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+.guide-top[hidden] {
+  display: none;
+}
+
 .guide-step__shot {
   margin: 8px 0 0;
 }
