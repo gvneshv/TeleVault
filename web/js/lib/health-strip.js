@@ -85,7 +85,9 @@ function renderHealthStrip(state) {
     : checkItem(t("health.sessionExists"), data.session_exists);
   const sessionMessage = data.session_ended
     ? `<p class="health-archive-message health-archive-message--urgent">${t("health.sessionEndedHelp")} <a href="/telegram-setup.html" class="settings-fix-link">${t("health.relink")}</a></p>`
-    : "";
+    : data.session_exists
+      ? `<p class="settings-help health-session-note">${t("health.sessionExistsNote")}</p>`
+      : "";
 
   // An account with no archive database at all has not FAILED a check, there is simply nothing to check yet:
   // a neutral "·" instead of a red "No" that would read as "your database is broken".

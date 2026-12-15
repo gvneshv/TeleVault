@@ -52,6 +52,7 @@
         <ul>
           <li>Your Telegram API ID and API Hash, and the Telegram login session created when you link your account. They are stored encrypted in the database.</li>
           <li>The session works like a saved login: whoever holds it, together with the encryption key, can act as your Telegram account. Protect it accordingly, and revoke it in Telegram (Settings → Devices) if you ever have doubts.</li>
+          <li>The saved session is only checked against Telegram when the archiver (or a backfill, or the devices list) connects. If it was ended in Telegram, the Service keeps showing it as linked until the next connection attempt; during that time nothing new is archived.</li>
         </ul>
         <h3>Your Telegram device list (shown, not stored)</h3>
         <ul>

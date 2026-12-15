@@ -1556,13 +1556,13 @@ A message (session ended, archive missing) wraps onto its own line below. */
   max-width: 620px;
 }
 
-/* The chat picker and its button, on one row that wraps on a narrow screen. */
-.blocklist-add {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 14px;
+/* Settings -> "Chats not archived": the same checkbox picker as Auto-read and Backfill, with a taller list because it holds every chat, private ones included. */
+.blocklist-picker .backfill-chats__box {
+  max-height: 320px;
+}
+
+.blocklist-picker + .settings-actions {
+  margin: 10px 0 14px;
 }
 
 .blocklist-select {
@@ -4394,6 +4394,8 @@ Its hit area is wider than what is drawn, so it is easy to grab. */
   position: sticky;
   bottom: 16px;
   float: right;
+  /* Clear of the section card's right border (the card has its own padding; the button sits inside it). */
+  margin-right: 14px;
   width: 40px;
   height: 40px;
   border-radius: 50%;
@@ -4420,4 +4422,120 @@ Its hit area is wider than what is drawn, so it is easy to grab. */
   height: auto;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
+}
+/* ---- The "x" in every search box (js/lib/search-clear.js) ---- */
+/* The browser's own cancel button would double it up (Chrome/Safari add one; Firefox does not). */
+input[type="search"]::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+
+/* The parents the button is positioned against. */
+.search-field,
+.admin-search,
+.cv-search {
+  position: relative;
+}
+
+.search-field input[type="search"],
+.admin-search input[type="search"],
+.cv-search input[type="search"] {
+  padding-right: 28px;
+  box-sizing: border-box;
+}
+
+.search-field {
+  margin-bottom: 6px;
+}
+
+.search-field input[type="search"] {
+  width: 100%;
+  margin-bottom: 0;
+}
+
+.search-clear {
+  display: none;
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--color-ink-muted);
+  font: inherit;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+}
+
+.search-clear:hover,
+.search-clear:focus-visible {
+  background: var(--color-seal-bg);
+  color: var(--color-ink);
+}
+
+/* Shown only while the field holds text (an empty field shows its placeholder).
+ * Every search input needs a placeholder for this to work. */
+input[type="search"]:not(:placeholder-shown) ~ .search-clear {
+  display: flex;
+}
+
+/* The time of an edited message is the time of its last edit; the hover title says so, hence the cursor and the dotted line. */
+.cv-msg__time--edited {
+  cursor: help;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+/* A screenshot is a button (click or Enter opens it larger); the button adds no frame of its own. */
+.guide-step__zoom {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+  max-width: 100%;
+}
+
+.guide-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.78);
+  cursor: zoom-out;
+}
+
+.guide-lightbox__img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  background: #fff;
+  border-radius: var(--radius-sm);
+  cursor: default;
+}
+
+.guide-lightbox__close {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+  color: #111;
+  font-size: 26px;
+  line-height: 1;
+  cursor: pointer;
 }

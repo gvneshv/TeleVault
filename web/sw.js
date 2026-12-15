@@ -148,9 +148,11 @@
  * changed index.html, js/app.js, js/lib/icons.js, css/base.css and i18n/{en,uk}.js.
  * Screenshots under /img/guide/ are deliberately NOT precached: they load lazily and a missing one hides itself.
  * v85 (Guide back-to-top button): changed js/views/guide.js, css/base.css and i18n/{en,uk}.js.
+ * v86 (multi-select blocklist, search clear button, edit times, Guide pop-up/admin section): ADDED js/lib/search-clear.js and js/lib/edit-time.js (both in SHELL_FILES);
+ * changed index.html, js/app.js, js/lib/{chat-picker,guide-content}.js, js/views/{settings,chat-view,admin,backfill,guide}.js, css/base.css and i18n/{en,uk}.js.
  */
 
-const CACHE_NAME = "televault-shell-v85";
+const CACHE_NAME = "televault-shell-v86";
 const SHELL_FILES = [
   "/",
   "/index.html",
@@ -194,6 +196,8 @@ const SHELL_FILES = [
   "/js/views/settings.js",
   "/js/views/guide.js",
   "/js/lib/guide-content.js",
+  "/js/lib/search-clear.js",
+  "/js/lib/edit-time.js",
   "/js/views/telegram-setup.js",
   "/js/views/login.js",
   "/js/views/register.js",

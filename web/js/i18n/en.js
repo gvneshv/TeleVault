@@ -22,6 +22,7 @@ export const en = {
   "common.comingSoon": "This view isn't built yet.",
   "common.loading": "Loading…",
   "common.error": "Something went wrong.",
+  "common.clearSearch": "Clear search",
   "common.createArchive": "Create archive database",
   "common.pageOf": "Page {page} of {pages}",
   "common.pageOfPrefix": "Page",
@@ -136,6 +137,8 @@ export const en = {
   "health.no": "No",
   "health.yes": "Yes",
   "health.sessionExists": "Telegram session found",
+  "health.sessionExistsNote":
+    "“Found” means TeleVault holds a saved login. If that session is ended in Telegram, TeleVault only notices when the archiver next tries to connect (when you press Start).",
   "health.sessionEnded": "Telegram session ended",
   "health.sessionEndedHelp":
     "Telegram no longer accepts TeleVault's saved session, so nothing new is being archived.",
@@ -296,6 +299,8 @@ export const en = {
   "settings.groupStorage": "Storage & cleanup",
   "settings.sheetClose": "Close",
   "settings.tileLinked": "Linked",
+  "settings.linkedNote":
+    "“Linked” means TeleVault holds a saved Telegram login. If it was ended in Telegram, TeleVault only notices when the archiver next tries to connect (Start).",
   "settings.tileNotLinked": "Not linked yet",
   "settings.tileDevices": "Review and end sessions",
   "settings.tileNone": "None yet",
@@ -338,10 +343,12 @@ export const en = {
   "settings.blocklistTitle": "Chats not archived",
   "settings.blocklistIntro":
     "Messages and edits in a chat on this list are no longer archived. Every other chat is - including any new chat - until you add it here. Messages already archived stay as they are. It takes effect with the next message, no restart needed. Anything that arrives while a chat is blocked is never stored, so it can't be recovered if you unblock the chat later.",
-  "settings.blocklistChatLabel": "Chat to stop archiving",
-  "settings.blocklistPick": "Choose a chat…",
-  "settings.blocklistAdd": "Stop archiving",
+  "settings.blocklistChatLabel":
+    "Chats to stop archiving (tick one or several)",
+  "settings.blocklistSelected": "{n} selected",
+  "settings.blocklistAdd": "Do not archive",
   "settings.blocklistAdding": "Blocking…",
+  "settings.blocklistBlockedMany": "{n} chats blocked.",
   "settings.blocklistRemove": "Archive again",
   "settings.blocklistRemoving": "Unblocking…",
   "settings.blocklistEmpty":
@@ -467,7 +474,7 @@ export const en = {
     "Done. Messages deleted: {messages}. Chats deleted: {chats}.",
   "settings.devicesTitle": "Telegram devices",
   "settings.devicesIntro":
-    "Every device signed in to your Telegram account - the same list as Telegram's own Settings → Devices. Each time you link TeleVault a new entry is added, so old ones can pile up. Loading the list briefly connects to Telegram as TeleVault, so stop the archiver and any backfill first.",
+    "Every device signed in to your Telegram account - the same list as Telegram's own Settings → Devices. Each time you link TeleVault a new entry is added, so old ones can pile up. Loading the list briefly connects to Telegram as TeleVault, so stop the archiver and any backfill first. The list is the truth about what Telegram still allows; the “Linked” status in TeleVault is only its own record and can be out of date until the archiver next connects.",
   "settings.devicesLoad": "Show my devices",
   "settings.devicesRefresh": "Refresh",
   "settings.devicesEmpty": "Telegram reported no devices.",
@@ -567,7 +574,7 @@ export const en = {
     "Telegram no longer accepts TeleVault's saved session - it was ended under Telegram's Settings → Devices, or by Telegram itself. Your archived messages are untouched. Link again to continue archiving.",
   "tgSetup.relinkEndedButton": "Link again",
   "tgSetup.linkedBody":
-    "Your Telegram account is linked for this session. Relinking replaces the saved session with a new one; the old session is not ended automatically (see Settings → Telegram devices).",
+    "Your Telegram account is linked for this session. Relinking replaces the saved session with a new one; the old session is not ended automatically (see Settings → Telegram devices). “Linked” means TeleVault holds a saved login for your account. If you or Telegram end that session elsewhere, TeleVault only notices the next time the archiver tries to connect (when you press Start), so this page can keep saying “linked” until then.",
   "tgSetup.relinkButton": "Relink a different account",
   "tgSetup.unlinkButton": "Unlink Telegram",
   "tgSetup.unlinking": "Unlinking…",
@@ -753,6 +760,7 @@ export const en = {
   "cv.editedTimes.one": "Edited once",
   "cv.editedTimes.other": "Edited {n} times",
   "cv.editedUnknown": "Edited",
+  "cv.editedTimeTitle": "Original message: {original}\nLast edited: {edited}",
   "cv.deletedPreserved": "Deleted {time}",
   "cv.versionOriginal": "Original",
   "cv.textWithheld": "Text not saved (switched off in Settings)",
@@ -859,6 +867,7 @@ export const en = {
   "guide.lead":
     "What each part of TeleVault does and how to use it. Jump to a topic below; every step says where to click.",
   "guide.tocLabel": "Guide topics",
+  "guide.zoom": "Enlarge picture",
   "guide.backToTop": "Back to top",
 
   "guide.s.start": "Getting started",
@@ -966,7 +975,7 @@ export const en = {
   "guide.account.status.t": "The status strip",
   "guide.account.status.w": "Top of Settings",
   "guide.account.status.b":
-    "It shows at a glance whether the archive database is readable, the Telegram session exists, and the archiver is running. It refreshes by itself.",
+    "It shows at a glance whether the archive database is readable, a Telegram session is saved, and the archiver is running. It refreshes by itself.\nTwo things it cannot know: “session found” only means TeleVault holds a saved login, and it learns that Telegram ended that login only when the archiver next tries to connect (press Start). The Telegram devices list is the live truth.",
   "guide.account.devices.t": "Review Telegram devices",
   "guide.account.devices.w": "Settings → Telegram devices",
   "guide.account.devices.b":
@@ -974,10 +983,15 @@ export const en = {
   "guide.account.look.t": "Language, theme and the menu",
   "guide.account.look.b":
     "At the bottom of the left menu you can switch the language (English or Ukrainian), switch between light and dark, and log out. The arrow at the top collapses the menu. In your browser's menu you can install TeleVault as an app.",
-  "guide.account.admin.t": "For the admin: users and invites",
-  "guide.account.admin.w": "Admin tab (only the admin account sees it)",
-  "guide.account.admin.b":
-    "Create invite makes a one-time token with an expiry time; give it to the person you invite. The Users list shows each account and whether Telegram and the archive are set up, and lets you Lock, Unlock or Delete an account.",
+  "guide.s.admin": "For the admin: users and invites",
+  "guide.s.admin.intro": "Only the admin account sees this section.",
+  "guide.admin.invites.t": "Invite someone",
+  "guide.admin.invites.w": "Admin tab → Invites",
+  "guide.admin.invites.b":
+    "Registration needs an invite. Set how many hours it stays valid and press Create invite: a single-use token appears, with a Copy button. Hand it to the person directly, because anyone who has it can register until it expires.\nThe invites list shows each one as Active, Used (and by whom) or Expired; an invite that has not been used yet can be deleted. The search box finds an invite by the name of the user who used it.",
+  "guide.admin.users.t": "Manage accounts",
+  "guide.admin.users.b":
+    "The Users list shows every account, whether its Telegram is linked, whether its archive is set up, when it was created and when it last logged in. Lock stops an account from logging in until you press Unlock; Delete removes the account, its archive database and its Telegram link for good, after a confirmation.\nYou cannot lock or delete your own account here.\nYou see accounts, never anyone's messages: each archive is private to its owner.",
 
   "guide.s.trouble": "When something looks wrong",
   "guide.s.trouble.intro": "The usual causes and what to press.",
@@ -986,7 +1000,7 @@ export const en = {
     "The button at the bottom of the left menu says Archiver stopped. Press Start. Messages sent while it was stopped can be filled in later with Backfill, except ones that were deleted in the meantime.",
   "guide.trouble.ended.t": "The Telegram session ended",
   "guide.trouble.ended.b":
-    "If the status strip says the Telegram session ended, the device was removed in Telegram's settings or Telegram signed it out. Open Set up Telegram and link again.",
+    "If the status strip says the Telegram session ended, the device was removed in Telegram's settings or Telegram signed it out. Open Set up Telegram and link again.\nThis is only noticed when the archiver tries to connect, so until you press Start the screens can still say linked. That is expected: the app itself works without a running archiver.",
   "guide.trouble.nofile.t": "A file does not open or is missing",
   "guide.trouble.nofile.b":
     "The label under the message tells you why: waiting to be saved, not saved because that kind is switched off, too large to save, storage limit reached, no longer available on Telegram, or saving failed. Settings → Files can switch a kind back on and try again.",
