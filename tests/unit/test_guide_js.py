@@ -44,12 +44,16 @@ const missing = (dict) => keys.filter((k) => typeof dict[k] !== "string" || dict
 // A "w" key must not exist for a step that did not ask for one (a forgotten flag would hide a finished line).
 const strayWhere = (dict) => content.GUIDE.flatMap((s) => s.steps.filter((p) => !p.where && (content.stepKey(s.id, p.id, "w") in dict)).map((p) => p.id));
 const pages = {};
+const adminPages = {};
 for (const lang of ["en", "uk"]) {
   i18n.setLang(lang);
-  pages[lang] = content.GUIDE.length ? renderGuideHtml(lang) : "";
+  pages[lang] = renderGuideHtml(false);
+  adminPages[lang] = renderGuideHtml(true);
 }
+const adminOnly = content.GUIDE.filter((s) => s.adminOnly).map((s) => s.id);
+const adminShots = content.GUIDE.filter((s) => s.adminOnly).flatMap((s) => s.steps.filter((p) => p.shot).map((p) => p.shot));
 process.stdout.write(JSON.stringify({
-  sections: content.GUIDE.length, steps, shots, urls: [content.shotUrl("uk", "x"), content.shotUrl("en", "y")],
+  sections: content.GUIDE.length, steps, shots, urls: [content.shotUrl("x")], visible: [content.visibleSections(false).length, content.visibleSections(true).length], adminOnly, adminShots, adminPages,
   missing: { en: missing(en), uk: missing(uk) }, stray: { en: strayWhere(en), uk: strayWhere(uk) },
   navEn: en["nav.guide"], navUk: uk["nav.guide"], pages,
   backToTop: { en: en["guide.backToTop"], uk: uk["guide.backToTop"] },
@@ -66,8 +70,20 @@ def out():
     return json.loads(done.stdout)
 
 
-def test_eight_sections(out):
-    assert out["sections"] == 8
+def test_nine_sections_eight_for_a_normal_user_nine_for_the_admin(out):
+    assert out["sections"] == 9
+    assert out["visible"] == [8, 9]
+    assert out["adminOnly"] == ["admin"]
+
+
+@pytest.mark.parametrize("lang", ["en", "uk"])
+def test_admin_section_and_its_picture_appear_only_for_the_admin(out, lang):
+    normal, admin = out["pages"][lang], out["adminPages"][lang]
+    assert 'id="guide-section-admin"' not in normal and 'data-guide-jump="admin"' not in normal
+    assert 'id="guide-section-admin"' in admin and 'data-guide-jump="admin"' in admin
+    for shot in out["adminShots"]:
+        assert shot not in normal
+        assert shot in admin
 
 
 @pytest.mark.parametrize("lang", ["en", "uk"])
@@ -85,19 +101,22 @@ def test_nav_label_in_both_languages(out):
     assert out["navUk"] == "Посібник"
 
 
-def test_screenshot_ids_are_unique_and_urls_are_per_language(out):
+def test_screenshot_ids_are_unique_and_urls_are_one_set_for_every_language(out):
     assert len(out["shots"]) == len(set(out["shots"]))
     assert all(re.fullmatch(r"[a-z]+-[a-z]+", s) for s in out["shots"])
-    assert out["urls"] == ["/img/guide/uk/x.png", "/img/guide/en/y.png"]
+    assert out["urls"] == ["/img/guide/x.png"]
 
 
 @pytest.mark.parametrize("lang", ["en", "uk"])
-def test_page_renders_every_step_and_picture(out, lang):
-    html = out["pages"][lang]
-    assert html.count('class="guide-step"') == out["steps"]
-    assert html.count("<img ") == len(out["shots"])
-    assert html.count("data-guide-jump=") == 8
-    assert f"/img/guide/{lang}/{out['shots'][0]}.png" in html
+def test_page_renders_every_visible_step_and_picture_with_a_pop_up_button(out, lang):
+    admin_html = out["adminPages"][lang]
+    assert admin_html.count('class="guide-step"') == out["steps"]
+    assert admin_html.count("<img ") == len(out["shots"])
+    assert admin_html.count("data-guide-zoom") == len(out["shots"])
+    assert admin_html.count("data-guide-jump=") == 9
+    assert f"/img/guide/{out['shots'][0]}.png" in admin_html
+    assert f"/img/guide/{lang}/" not in admin_html
+    assert out["pages"][lang].count("data-guide-jump=") == 8
 
 
 def test_page_is_translated_per_language(out):

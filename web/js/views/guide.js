@@ -1,16 +1,23 @@
 /**
  * Guide tab: what each part of TeleVault does and how to use it, in themed sections with the owner's screenshots.
  *
- * Static content, nothing to fetch: the structure is lib/guide-content.js, the words are i18n strings, the pictures are files under /img/guide/<language>/.
- * Lazy-initialised by app.js on the first open, like the other tabs, and redrawn when the language changes (the pictures change with it).
+ * Static content, nothing to fetch: the structure is lib/guide-content.js, the words are i18n strings, the pictures are files under /img/guide/ (English only for now).
+ * Lazy-initialised by app.js on the first open, like the other tabs, and redrawn when the language changes.
  *
- * A picture that is missing must never show as a broken image: the first failure retries the English picture (the owner may make English first),
- * the second removes the picture altogether, so the guide reads fine at any stage of the screenshot work.
+ * A picture that is missing must never show as a broken image: a failed load removes the figure altogether, so the guide reads fine at any stage of the screenshot work.
+ * A picture can be opened larger in a pop-up (click or Enter on it; Esc, the x or a click outside closes it).
+ * The admin-only section is drawn only for the admin account.
  */
 
-import { t, getCurrentLang } from "../i18n.js";
+import { t } from "../i18n.js";
 import { escapeHtml } from "../lib/dom.js";
-import { GUIDE, sectionKey, stepKey, shotUrl } from "../lib/guide-content.js";
+import { isAdmin } from "../lib/auth.js";
+import {
+  sectionKey,
+  stepKey,
+  shotUrl,
+  visibleSections,
+} from "../lib/guide-content.js";
 
 const guideViewState = { initialized: false, topObserver: null };
 
@@ -24,13 +31,13 @@ function paragraphs(text) {
 }
 
 /** One step: a number, a title, an optional "where to click" line, the text and the picture. */
-function stepHtml(sectionId, step, number, lang) {
+function stepHtml(sectionId, step, number) {
   const title = t(stepKey(sectionId, step.id, "t"));
   const where = step.where
     ? `<p class="guide-step__where">${escapeHtml(t(stepKey(sectionId, step.id, "w")))}</p>`
     : "";
   const figure = step.shot
-    ? `<figure class="guide-step__shot"><img src="${escapeHtml(shotUrl(lang, step.shot))}" data-shot="${escapeHtml(step.shot)}" alt="${escapeHtml(title)}" loading="lazy" decoding="async"></figure>`
+    ? `<figure class="guide-step__shot"><button type="button" class="guide-step__zoom" data-guide-zoom aria-label="${escapeHtml(t("guide.zoom"))}: ${escapeHtml(title)}" title="${escapeHtml(t("guide.zoom"))}"><img src="${escapeHtml(shotUrl(step.shot))}" alt="${escapeHtml(title)}" loading="lazy" decoding="async"></button></figure>`
     : "";
   return `
     <li class="guide-step">
@@ -44,16 +51,19 @@ function stepHtml(sectionId, step, number, lang) {
     </li>`;
 }
 
-/** The whole page as HTML for one language.
- *  Exported for the tests. */
-export function renderGuideHtml(lang = getCurrentLang()) {
+/**
+ * The whole page as HTML in the current language. Exported for the tests.
+ * @param {boolean} [admin] - include the admin-only sections (the admin account)
+ */
+export function renderGuideHtml(admin = isAdmin()) {
+  const GUIDE = visibleSections(admin);
   const toc = GUIDE.map(
     (section) =>
       `<li><button type="button" class="guide-toc__link" data-guide-jump="${escapeHtml(section.id)}">${escapeHtml(t(sectionKey(section.id)))}</button></li>`,
   ).join("");
   const sections = GUIDE.map((section) => {
     const steps = section.steps
-      .map((step, index) => stepHtml(section.id, step, index + 1, lang))
+      .map((step, index) => stepHtml(section.id, step, index + 1))
       .join("");
     return `
       <section class="guide-section" id="guide-section-${escapeHtml(section.id)}">
@@ -97,8 +107,43 @@ function wireBackToTop(root) {
   guideViewState.topObserver.observe(toc);
 }
 
-/** Wire the contents buttons and the picture fallbacks inside `root`. */
-function attach(root, lang) {
+/**
+ * A picture larger, in a pop-up over the page.
+ * One at a time; closed by Esc, the x, or a click outside the picture, and the focus goes back to the picture that opened it.
+ * Built by hand (not lib/dialog.js) because it holds an image, not a message with buttons.
+ */
+function openLightbox(src, alt, opener) {
+  const overlay = document.createElement("div");
+  overlay.className = "guide-lightbox";
+  overlay.setAttribute("role", "dialog");
+  overlay.setAttribute("aria-modal", "true");
+  overlay.setAttribute("aria-label", alt);
+  overlay.innerHTML = `
+    <button type="button" class="guide-lightbox__close" aria-label="${escapeHtml(t("dialog.close"))}" title="${escapeHtml(t("dialog.close"))}">&times;</button>
+    <img class="guide-lightbox__img" src="${escapeHtml(src)}" alt="${escapeHtml(alt)}">`;
+  const close = () => {
+    document.removeEventListener("keydown", onKey, true);
+    overlay.remove();
+    opener?.focus();
+  };
+  const onKey = (event) => {
+    if (event.key !== "Escape") return;
+    event.stopPropagation();
+    close();
+  };
+  // A click anywhere but on the picture itself closes (the backdrop, the x).
+  overlay.addEventListener("click", (event) => {
+    if (event.target !== overlay.querySelector(".guide-lightbox__img")) close();
+  });
+  document.addEventListener("keydown", onKey, true);
+  document.body.append(overlay);
+  /** @type {HTMLElement | null} */ (
+    overlay.querySelector(".guide-lightbox__close")
+  )?.focus();
+}
+
+/** Wire the contents buttons, the picture pop-ups and the picture fallbacks inside `root`. */
+function attach(root) {
   root.querySelectorAll("[data-guide-jump]").forEach((button) => {
     button.addEventListener("click", () => {
       const target = root.querySelector(
@@ -108,14 +153,19 @@ function attach(root, lang) {
     });
   });
   wireBackToTop(root);
+  root.querySelectorAll("[data-guide-zoom]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const img = button.querySelector("img");
+      if (img)
+        openLightbox(
+          img.currentSrc || img.src,
+          img.alt,
+          /** @type {HTMLElement} */ (button),
+        );
+    });
+  });
   root.querySelectorAll(".guide-step__shot img").forEach((img) => {
-    let triedEnglish = lang === "en";
     img.addEventListener("error", () => {
-      if (!triedEnglish) {
-        triedEnglish = true;
-        img.src = shotUrl("en", img.dataset.shot ?? "");
-        return;
-      }
       img.closest(".guide-step__shot")?.remove();
     });
   });
@@ -124,9 +174,8 @@ function attach(root, lang) {
 function render() {
   const root = document.getElementById("guide-root");
   if (!root) return;
-  const lang = getCurrentLang();
-  root.innerHTML = renderGuideHtml(lang);
-  attach(root, lang);
+  root.innerHTML = renderGuideHtml();
+  attach(root);
 }
 
 export function initGuideView() {

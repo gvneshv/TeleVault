@@ -10,14 +10,14 @@
  *   guide.<s>.<p>.t    the step's title               guide.<s>.<p>.b     its text; "\n" starts a new paragraph
  *   guide.<s>.<p>.w    OPTIONAL "where to click" line - present only for steps that list `where: true`
  *
- * Screenshots: a step with a `shot` shows /img/guide/<language>/<shot>.png.
- * The pictures are made by the owner, once per language (the app's own labels are part of the picture), and are NOT in the service worker's shell list:
+ * Screenshots: a step with a `shot` shows /img/guide/<shot>.png (English only for now, see shotUrl()).
+ * The pictures are made by the owner and are NOT in the service worker's shell list:
  * a missing picture, or one not made yet, simply does not show (see views/guide.js).
  * docs: the list of pictures with what to open and what to circle is kept in the project as "TeleVault Guide tab: screenshot shot list".
  */
 
 /** @typedef {{ id: string, shot?: string, where?: boolean }} GuideStep */
-/** @typedef {{ id: string, steps: GuideStep[] }} GuideSection */
+/** @typedef {{ id: string, steps: GuideStep[], adminOnly?: boolean }} GuideSection */
 
 /** @type {GuideSection[]} */
 export const GUIDE = [
@@ -78,7 +78,15 @@ export const GUIDE = [
       { id: "status", shot: "account-status", where: true },
       { id: "devices", shot: "account-devices", where: true },
       { id: "look", shot: "account-look" },
-      { id: "admin", shot: "account-admin", where: true },
+    ],
+  },
+  {
+    // Shown to the admin account only (views/guide.js); everyone else never sees the section or its link in the contents.
+    id: "admin",
+    adminOnly: true,
+    steps: [
+      { id: "invites", shot: "account-admin", where: true },
+      { id: "users" },
     ],
   },
   {
@@ -103,9 +111,23 @@ export function stepKey(sectionId, stepId, part) {
   return `guide.${sectionId}.${stepId}.${part}`;
 }
 
-/** Where a step's picture lives for a language. */
-export function shotUrl(lang, shot) {
-  return `/img/guide/${lang}/${shot}.png`;
+/**
+ * Where a step's picture lives.
+ *
+ * One set of pictures for every language: the screenshots are taken in English (the owner's decision: 28+ pictures per language is too much work for now).
+ * When a language gets its own set, keep English as the default and add `/img/guide/<lang>/` here for the languages that have one.
+ */
+export function shotUrl(shot) {
+  return `/img/guide/${shot}.png`;
+}
+
+/**
+ * The sections a reader sees: the admin-only ones only for the admin account.
+ * This is presentation, not access control (the admin check reads an unverified token claim, see lib/auth.js);
+ * the guide's words are public files anyway, and every admin API call is verified by the server.
+ */
+export function visibleSections(isAdminUser) {
+  return GUIDE.filter((section) => !section.adminOnly || isAdminUser);
 }
 
 /** Every i18n key the guide needs, for the translation test and nothing else. */
