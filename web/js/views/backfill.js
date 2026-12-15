@@ -12,6 +12,7 @@
 
 import { t, getCurrentLang } from "../i18n.js";
 import { escapeHtml } from "../lib/dom.js";
+import { clearButtonHtml } from "../lib/search-clear.js";
 import { describeError } from "../lib/errors.js";
 import { archiveFixLink } from "../lib/archive-error.js";
 import { apiFetch } from "../lib/auth.js";
@@ -364,7 +365,7 @@ function renderChatPicker(choices) {
     )
     .join("");
   const filter = choices.chats.length
-    ? `<input type="search" class="backfill-chats__filter" id="backfill-chat-filter" placeholder="${escapeHtml(t("backfill.chatFilter"))}" autocomplete="off">`
+    ? `<div class="search-field"><input type="search" class="backfill-chats__filter" id="backfill-chat-filter" placeholder="${escapeHtml(t("backfill.chatFilter"))}" autocomplete="off">${clearButtonHtml()}</div>`
     : "";
   return `${filter}
     <div class="backfill-chats__box">

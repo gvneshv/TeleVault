@@ -19,6 +19,7 @@
 
 import { t } from "../i18n.js";
 import { escapeHtml } from "../lib/dom.js";
+import { clearButtonHtml } from "../lib/search-clear.js";
 import { apiFetch, getCurrentUserId } from "../lib/auth.js";
 import { describeError } from "../lib/errors.js";
 import { showAlert, showConfirm, showTypedConfirm } from "../lib/dialog.js";
@@ -477,6 +478,7 @@ function renderInvitesCardShell() {
       ${resultHtml}
       <div class="admin-search">
         <input type="search" id="admin-invites-search" placeholder="${escapeHtml(t("admin.searchInvitesPlaceholder"))}" value="${escapeHtml(adminViewState.invitesQuery)}" autocomplete="off" />
+        ${clearButtonHtml()}
       </div>
       <div id="admin-invites-list"></div>
       <div id="admin-invites-pager"></div>
@@ -490,6 +492,7 @@ function renderRoot(root) {
       <h2>${t("admin.usersCardTitle")}</h2>
       <div class="admin-search">
         <input type="search" id="admin-users-search" placeholder="${escapeHtml(t("admin.searchUsersPlaceholder"))}" value="${escapeHtml(adminViewState.usersQuery)}" autocomplete="off" />
+        ${clearButtonHtml()}
       </div>
       <div id="admin-users-list"></div>
       <div id="admin-users-pager"></div>
