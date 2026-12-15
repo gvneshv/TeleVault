@@ -446,6 +446,25 @@ def _check_readable(path: Path, identity: Path) -> None:
             raise BackupError(f"pg_restore cannot read it: {_last_error_line(restore_err)}")
 
 
+def _recipient_setting(env_file: Path | None = None) -> str:
+    """The TELEVAULT_BACKUP_RECIPIENT value: the real environment first, else the repo's .env file, else "".
+
+    Why not just `os.environ`: the docs (RUNBOOK, .env.example, the docstring above) tell the operator to put the key in `.env`,
+    but a script started from a shell does not see `.env` unless something loads it, and loading `config` is exactly what this module avoids
+    (it demands FERNET_KEY and JWT_SECRET, which `--verify` must not need).
+    So the one variable is read from the file directly, without touching `os.environ` and without importing `config`.
+    A variable that is really set wins, like everywhere else in the app (python-dotenv's own rule).
+    """
+    value = os.environ.get(RECIPIENT_ENV)
+    if value is not None:
+        return value
+    try:
+        from dotenv import dotenv_values  # a dependency of the app already (requirements.txt)
+    except ImportError:
+        return ""
+    return dotenv_values(env_file or REPO_ROOT / ".env").get(RECIPIENT_ENV) or ""
+
+
 # ---------------------------------------------------------------------------
 # Command line
 # ---------------------------------------------------------------------------
@@ -468,7 +487,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.keep < 1:
         parser.error("--keep must be at least 1 (0 would delete the backup this very run just made)")
-    env_recipients = [r for r in os.environ.get(RECIPIENT_ENV, "").split(",") if r.strip()]
+    env_recipients = [r.strip() for r in _recipient_setting().split(",") if r.strip()]
     try:
         recipients = check_recipients(args.recipient + env_recipients)
     except BackupError as exc:

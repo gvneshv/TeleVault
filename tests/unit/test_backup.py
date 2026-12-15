@@ -233,6 +233,44 @@ class TestMainArguments:
         assert run.call_args.args[1] == [PUBLIC_KEY]
 
 
+class TestRecipientFromTheEnvFile:
+    """The documented way to configure the key is a line in .env; a script run from a shell must honour it."""
+
+    def test_a_line_in_the_env_file_is_used(self, monkeypatch, tmp_path):
+        monkeypatch.delenv(backup.RECIPIENT_ENV, raising=False)
+        env_file = tmp_path / ".env"
+        env_file.write_text(f"OTHER=1\n{backup.RECIPIENT_ENV}={PUBLIC_KEY}\n", encoding="utf-8")
+        assert backup._recipient_setting(env_file) == PUBLIC_KEY
+
+    def test_quotes_and_spaces_around_the_value_are_tolerated(self, monkeypatch, tmp_path):
+        monkeypatch.delenv(backup.RECIPIENT_ENV, raising=False)
+        env_file = tmp_path / ".env"
+        env_file.write_text(f'{backup.RECIPIENT_ENV}="{PUBLIC_KEY}"\n', encoding="utf-8")
+        assert backup._recipient_setting(env_file) == PUBLIC_KEY
+
+    def test_a_commented_out_line_does_not_count(self, monkeypatch, tmp_path):
+        monkeypatch.delenv(backup.RECIPIENT_ENV, raising=False)
+        env_file = tmp_path / ".env"
+        env_file.write_text(f"# {backup.RECIPIENT_ENV}={PUBLIC_KEY}\n", encoding="utf-8")
+        assert backup._recipient_setting(env_file) == ""
+
+    def test_a_missing_env_file_is_not_an_error(self, monkeypatch, tmp_path):
+        monkeypatch.delenv(backup.RECIPIENT_ENV, raising=False)
+        assert backup._recipient_setting(tmp_path / "nope.env") == ""
+
+    def test_a_really_set_variable_wins_over_the_file(self, monkeypatch, tmp_path):
+        env_file = tmp_path / ".env"
+        env_file.write_text(f"{backup.RECIPIENT_ENV}=from-the-file\n", encoding="utf-8")
+        monkeypatch.setenv(backup.RECIPIENT_ENV, PUBLIC_KEY)
+        assert backup._recipient_setting(env_file) == PUBLIC_KEY
+
+    def test_main_uses_the_env_file_value(self, monkeypatch):
+        monkeypatch.delenv(backup.RECIPIENT_ENV, raising=False)
+        with mock.patch.object(backup, "_recipient_setting", return_value=PUBLIC_KEY), mock.patch.object(backup, "run_backup", return_value=0) as run:
+            assert backup.main([]) == 0
+        assert run.call_args.args[1] == [PUBLIC_KEY]
+
+
 class TestVerifyNeedsNoApplicationSettings:
     def test_importing_the_script_does_not_load_config(self):
         # `--verify` runs on the machine that holds the private key, which has no .env.

@@ -234,7 +234,7 @@ On the machine that holds the private key, with a copy of the folder (it needs t
 python scripts/backup.py --verify <folder> --identity televault-backup-key.txt
 ```
 
-It checks every file against `MANIFEST.sha256`, decrypts it and makes sure `pg_restore` can read it. Nothing is restored and nothing is written. An unchecked backup is a hope, not a backup.
+It needs the `age` program and `pg_restore` (the `postgresql-client` package) on the machine that runs it. It checks every file against `MANIFEST.sha256`, decrypts it and makes sure `pg_restore` can read it. Nothing is restored and nothing is written. An unchecked backup is a hope, not a backup.
 
 ### Restoring (rehearsed once, see the end of this section for what that covers)
 
