@@ -12,12 +12,19 @@
 
 import { t } from "../i18n.js";
 import { escapeHtml } from "./dom.js";
+import { clearButtonHtml } from "./search-clear.js";
 
 /** The sections of the list, in reading order: [chat_type values it holds, heading string].
  *  A supergroup is a group to the reader (Backfill does the same). */
 const PICKER_SECTIONS = [
   [["channel"], "backfill.chatGroupChannels"],
   [["group", "supergroup"], "backfill.chatGroupGroups"],
+];
+
+/** The same list with private chats first: Settings -> "Chats not archived" may block a private chat (auto-read never may). */
+const PICKER_SECTIONS_WITH_PRIVATE = [
+  [["private"], "backfill.chatGroupPrivate"],
+  ...PICKER_SECTIONS,
 ];
 
 /** A chat id as the selection stores it. */
@@ -43,8 +50,15 @@ function sameSelection(a, b) {
  * @param {Set<string>} selected
  * @param {string} filter - the search text typed so far, so a redraw keeps the list narrowed
  * @param {string} idPrefix - namespaces the element ids ("autoread" -> #autoread-chat-filter)
+ * @param {{ includePrivate?: boolean }} [options] - `includePrivate` adds the "Private chats" section (the blocklist's picker)
  */
-function renderChatPicker(chats, selected, filter, idPrefix) {
+function renderChatPicker(
+  chats,
+  selected,
+  filter,
+  idPrefix,
+  { includePrivate = false } = {},
+) {
   const needle = filter.trim().toLowerCase();
   const rowsFor = (types) =>
     chats
@@ -57,10 +71,10 @@ function renderChatPicker(chats, selected, filter, idPrefix) {
         return `<label data-name="${escapeHtml(lower)}" ${hidden ? "hidden" : ""}><input type="checkbox" class="${idPrefix}-chat" value="${id}" ${selected.has(id) ? "checked" : ""}><span>${escapeHtml(name)}</span></label>`;
       })
       .join("");
-  const sections = PICKER_SECTIONS.map(([types, labelKey]) => [
-    labelKey,
-    rowsFor(types),
-  ])
+  const sections = (
+    includePrivate ? PICKER_SECTIONS_WITH_PRIVATE : PICKER_SECTIONS
+  )
+    .map(([types, labelKey]) => [labelKey, rowsFor(types)])
     .filter(([, rows]) => rows)
     .map(
       ([labelKey, rows]) =>
@@ -68,7 +82,7 @@ function renderChatPicker(chats, selected, filter, idPrefix) {
     )
     .join("");
   return `
-    <input type="search" class="backfill-chats__filter" id="${idPrefix}-chat-filter" value="${escapeHtml(filter)}" placeholder="${escapeHtml(t("backfill.chatFilter"))}" autocomplete="off">
+    <div class="search-field"><input type="search" class="backfill-chats__filter" id="${idPrefix}-chat-filter" value="${escapeHtml(filter)}" placeholder="${escapeHtml(t("backfill.chatFilter"))}" autocomplete="off">${clearButtonHtml()}</div>
     <div class="backfill-chats__box">${sections}</div>`;
 }
 

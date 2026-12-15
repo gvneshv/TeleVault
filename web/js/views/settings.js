@@ -65,6 +65,7 @@ import {
   sameSelection,
   wireChatPicker,
 } from "../lib/chat-picker.js";
+import { clearButtonHtml } from "../lib/search-clear.js";
 
 const settingsViewState = {
   initialized: false,
@@ -100,8 +101,12 @@ const settingsViewState = {
     loading: false,
     // The chat id (string) being blocked/unblocked, or null.
     busy: null,
-    // What the picker currently shows; kept here so a re-render (language change, a finished request) does not reset it.
-    selected: "",
+    // The chats ticked in the picker (chat ids as strings) and the picker's search text;
+    // kept here so a re-render (language change, a finished request) does not reset them.
+    selected: new Set(),
+    filter: "",
+    // How many chats the last "Do not archive" press blocked (for the confirmation line).
+    noticeCount: 0,
     // Whether the list of blocked chats is open.
     // Closed by default so a long list does not stretch the page (same as the ignore rules);
     // kept while the app stays open, not across a reload.
@@ -357,11 +362,16 @@ function renderBlockedRow(rule) {
 
 /** One line confirming the last block or unblock (always in the markup, hidden when empty, so it can be cleared without a re-render). */
 function renderBlocklistNotice() {
+  const s = settingsViewState.blocklist;
   const key = {
-    blocked: "settings.blocklistBlocked",
+    blocked:
+      s.noticeCount > 1
+        ? "settings.blocklistBlockedMany"
+        : "settings.blocklistBlocked",
     unblocked: "settings.blocklistUnblocked",
-  }[settingsViewState.blocklist.notice ?? ""];
-  return `<p class="settings-help ignore-notice" id="blocklist-notice" role="status" ${key ? "" : "hidden"}>${key ? t(key) : ""}</p>`;
+  }[s.notice ?? ""];
+  const text = key ? t(key).replace("{n}", String(s.noticeCount)) : "";
+  return `<p class="settings-help ignore-notice" id="blocklist-notice" role="status" ${key ? "" : "hidden"}>${text}</p>`;
 }
 
 /** The label of the show/hide button: the count belongs on the closed state, where the chats themselves are out of sight. */
@@ -406,23 +416,24 @@ function renderBlocklistCard() {
   if (s.items !== null) {
     const blockedIds = new Set(s.items.map((r) => String(r.chat_id)));
     const choices = s.chats.filter((c) => !blockedIds.has(String(c.chat_id)));
-    // A stale selection (the chat was just blocked, or vanished) must not stay "selected" with no matching <option>.
-    const selected = choices.some((c) => String(c.chat_id) === s.selected)
-      ? s.selected
-      : "";
-    const options = choices
-      .map(
-        (c) =>
-          `<option value="${escapeHtml(String(c.chat_id))}" ${String(c.chat_id) === selected ? "selected" : ""}>${escapeHtml(labelled(c, `ID ${c.chat_id}`))}</option>`,
-      )
-      .join("");
+    // A stale tick (the chat was just blocked, or vanished from the list) must not stay selected.
+    const offered = new Set(choices.map((c) => chatKey(c.chat_id)));
+    for (const id of [...s.selected])
+      if (!offered.has(id)) s.selected.delete(id);
+    // The picker lists a chat under the owner's own label (private chats), like the rest of this card.
+    const named = choices.map((c) => ({
+      ...c,
+      name: labelled(c, `ID ${c.chat_id}`),
+    }));
 
     body = choices.length
-      ? `<div class="blocklist-add">
-           <select id="blocklist-select" class="blocklist-select" aria-label="${escapeHtml(t("settings.blocklistChatLabel"))}" ${busy ? "disabled" : ""}>
-             <option value="">${t("settings.blocklistPick")}</option>${options}
-           </select>
-           <button type="button" id="blocklist-add" class="modal__btn modal__btn--primary" ${busy || !selected ? "disabled" : ""}>
+      ? `<fieldset class="backfill-chats blocklist-picker" id="blocklist-picker" ${busy ? "disabled" : ""}>
+           <legend>${t("settings.blocklistChatLabel")}</legend>
+           ${renderChatPicker(named, s.selected, s.filter, "blocklist", { includePrivate: true })}
+           <p class="backfill-chats__count" id="blocklist-count"></p>
+         </fieldset>
+         <div class="settings-actions">
+           <button type="button" id="blocklist-add" class="modal__btn modal__btn--primary" ${busy || s.selected.size === 0 ? "disabled" : ""}>
              ${s.busy === "add" ? t("settings.blocklistAdding") : t("settings.blocklistAdd")}
            </button>
          </div>`
@@ -553,7 +564,7 @@ function renderTile(key) {
     return `
       <a class="settings-tile" href="/telegram-setup.html">
         <span class="settings-tile__title">${t("settings.telegramCardTitle")}</span>
-        <span class="settings-tile__summary">${escapeHtml(connectionSummary())}</span>
+        <span class="settings-tile__summary" title="${escapeHtml(t("settings.linkedNote"))}">${escapeHtml(connectionSummary())}</span>
       </a>`;
   }
   const sheet = SHEETS[key];
@@ -999,54 +1010,101 @@ async function loadBlocklist(root) {
 }
 
 /**
- * Block (PUT) or unblock (DELETE) one chat, then reload both lists so the screen shows what the server now holds.
+ * Block (PUT) several chats one after another, or unblock (DELETE) one, then reload both lists so the screen shows what the server now holds.
+ *
+ * One request per chat on purpose: the API stays "one rule at a time" (its limits, 404s and duplicate handling are per chat), and the picker is a convenience over it.
+ * The first failure stops the run; chats already blocked stay blocked and leave the selection, the rest stay ticked so a second press finishes the job.
  *
  * @param {HTMLElement} root
- * @param {string} chatId
+ * @param {string[]} chatIds
  * @param {boolean} block
  */
-async function changeBlock(root, chatId, block) {
+async function changeBlock(root, chatIds, block) {
   const s = settingsViewState.blocklist;
   s.error = null;
   s.fix = null;
   s.notice = null;
-  s.busy = block ? "add" : chatId;
+  s.busy = block ? "add" : chatIds[0];
   renderRoot(root);
 
-  let ok = false;
-  try {
-    // The id came from the server as a number; encodeURIComponent is belt and braces for the URL.
-    const res = await apiFetch(
-      `/api/ingest/blocklist/${encodeURIComponent(chatId)}`,
-      { method: block ? "PUT" : "DELETE" },
-    );
-    if (res.ok) ok = true;
-    else await failBlocklist(res);
-  } catch {
-    s.error = t("common.error");
+  let done = 0;
+  let failed = false;
+  for (const chatId of chatIds) {
+    try {
+      // The id came from the server as a number; encodeURIComponent is belt and braces for the URL.
+      const res = await apiFetch(
+        `/api/ingest/blocklist/${encodeURIComponent(chatId)}`,
+        { method: block ? "PUT" : "DELETE" },
+      );
+      if (!res.ok) {
+        await failBlocklist(res);
+        failed = true;
+      }
+    } catch {
+      s.error = t("common.error");
+      failed = true;
+    }
+    if (failed) break;
+    done += 1;
+    if (block) s.selected.delete(chatId);
   }
   s.busy = null;
-  if (!ok) {
+  if (done === 0) {
     renderRoot(root);
     return;
   }
-  s.selected = "";
+  // A failure after some successes keeps its error line; the confirmation counts only what really changed.
+  s.noticeCount = done;
   s.notice = block ? "blocked" : "unblocked";
+  const keepError = failed ? { error: s.error, fix: s.fix } : null;
   await loadBlocklist(root);
+  if (keepError) {
+    s.error = keepError.error;
+    s.fix = keepError.fix;
+    renderRoot(root);
+  }
   // The chat view keeps its own copy of the list (its header badge and block button) - tell it to re-read.
   document.dispatchEvent(new CustomEvent("televault:blocklistchanged"));
+}
+
+/** Bring the "N chats selected" line and the button in line with the ticks, without redrawing (a redraw would drop the search box's focus and the list's scroll). */
+function syncBlocklistControls(root) {
+  const s = settingsViewState.blocklist;
+  const count = root.querySelector("#blocklist-count");
+  if (count) {
+    count.textContent = t("settings.blocklistSelected").replace(
+      "{n}",
+      String(s.selected.size),
+    );
+  }
+  const add = /** @type {HTMLButtonElement | null} */ (
+    root.querySelector("#blocklist-add")
+  );
+  if (add) add.disabled = s.selected.size === 0 || s.busy !== null || s.loading;
+  // Ticking after a confirmation was shown makes it stale; the next press brings a fresh one.
+  const notice = root.querySelector("#blocklist-notice");
+  if (notice && s.selected.size > 0) {
+    s.notice = null;
+    /** @type {HTMLElement} */ (notice).hidden = true;
+    notice.textContent = "";
+  }
 }
 
 function attachBlocklistHandlers(root) {
   const s = settingsViewState.blocklist;
 
-  document
-    .getElementById("blocklist-select")
-    ?.addEventListener("change", (e) => {
-      s.selected = e.target.value;
-      s.notice = null;
-      renderRoot(root);
+  const picker = root.querySelector("#blocklist-picker");
+  if (picker) {
+    wireChatPicker(picker, s.selected, {
+      idPrefix: "blocklist",
+      max: Infinity,
+      onChange: () => syncBlocklistControls(root),
+      onFilter: (text) => {
+        s.filter = text;
+      },
     });
+  }
+  syncBlocklistControls(root);
 
   // Show or hide the list without a re-render, so the button keeps focus.
   document
@@ -1067,12 +1125,12 @@ function attachBlocklistHandlers(root) {
     });
 
   document.getElementById("blocklist-add")?.addEventListener("click", () => {
-    if (s.selected) changeBlock(root, s.selected, true);
+    if (s.selected.size > 0) changeBlock(root, [...s.selected], true);
   });
 
   document.querySelectorAll("[data-unblock-id]").forEach((btn) => {
     btn.addEventListener("click", () =>
-      changeBlock(root, btn.dataset.unblockId, false),
+      changeBlock(root, [btn.dataset.unblockId], false),
     );
   });
 }
@@ -1165,8 +1223,8 @@ function renderIgnoreForm() {
       </fieldset>
       ${canPick ? "" : `<p class="settings-help ignore-nochats">${t("settings.ignoreNoChats")}</p>`}
       <div class="ignore-chats" id="ignore-chats" ${scope === "chats" ? "" : "hidden"}>
-        <input type="search" id="ignore-chat-filter" class="ignore-chat-filter" autocomplete="off"
-               placeholder="${escapeHtml(t("settings.ignoreFilterPlaceholder"))}" aria-label="${escapeHtml(t("settings.ignoreFilterPlaceholder"))}" value="${escapeHtml(f.filter)}">
+        <div class="search-field"><input type="search" id="ignore-chat-filter" class="ignore-chat-filter" autocomplete="off"
+               placeholder="${escapeHtml(t("settings.ignoreFilterPlaceholder"))}" aria-label="${escapeHtml(t("settings.ignoreFilterPlaceholder"))}" value="${escapeHtml(f.filter)}">${clearButtonHtml()}</div>
         <div class="ignore-chat-list">${boxes}</div>
       </div>
       <button type="submit" id="ignore-add" class="modal__btn modal__btn--primary" ${busy || !ignoreFormComplete() ? "disabled" : ""}>

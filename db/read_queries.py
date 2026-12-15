@@ -308,7 +308,7 @@ def get_chats(
 
 def get_chat_options(conn: Connection) -> list[dict[str, Any]]:
     """
-    Return every chat's {chat_id, name}, unpaginated - for populating the chat-filter dropdown on the Messages/Deleted views,
+    Return every chat's {chat_id, name, chat_type}, unpaginated - for populating the chat-filter dropdown on the Messages/Deleted views,
     not for the main chat list (which stays paginated via get_chats()).
 
     Named chats sort alphabetically (case-insensitive) first;
@@ -316,7 +316,7 @@ def get_chat_options(conn: Connection) -> list[dict[str, Any]]:
     sort last, ordered by chat_id, rather than clumping at the top of an alphabetical sort.
     """
     sql = """
-        SELECT chat_id, name
+        SELECT chat_id, name, chat_type
         FROM chats
         ORDER BY (name IS NULL) ASC, LOWER(name) ASC, chat_id ASC
     """

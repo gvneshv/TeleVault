@@ -34,12 +34,15 @@ class ChatSummary(BaseModel):
 
 class ChatOption(BaseModel):
     """
-    Minimal {chat_id, name} pair used to populate the chat-filter dropdown on the Messages/Deleted views (GET /api/chats/options).
-    Deliberately smaller than ChatSummary - the dropdown only ever displays a name, never a type badge.
+    Minimal {chat_id, name, chat_type} triple used to populate the chat-filter dropdown on the Messages/Deleted views (GET /api/chats/options).
+    Deliberately smaller than ChatSummary - the lists only ever display a name; the type only decides which group a chat sits under.
     """
 
     chat_id: int
     name: str | None = None
+    # private / group / supergroup / channel; None for a chat whose type the archive does not know yet.
+    # Lets Settings' multi-select group its list (a private chat is shown under the owner's own label).
+    chat_type: str | None = None
 
     model_config = {"from_attributes": True}
 

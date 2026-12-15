@@ -98,7 +98,7 @@ def list_chat_options(
     current: DecodedAccessToken = Depends(get_current_user),
 ) -> list[dict[str, Any]]:
     """
-    Return {chat_id, name} for every chat TeleVault has seen, with no pagination.
+    Return {chat_id, name, chat_type} for every chat TeleVault has seen, with no pagination.
 
     With `include_not_archived` the account's published Telegram chat list (dialog_catalog.py) is merged in:
     the chats the archive has not seen yet, so Settings can offer them ("Chats not archived", ignore rules) before the first message arrives.
@@ -117,7 +117,7 @@ def list_chat_options(
     if catalog is None:
         return options
     known = {o["chat_id"] for o in options}
-    options = options + [{"chat_id": c["chat_id"], "name": c["name"]} for c in catalog["chats"] if c["chat_id"] not in known]
+    options = options + [{"chat_id": c["chat_id"], "name": c["name"], "chat_type": c.get("chat_type")} for c in catalog["chats"] if c["chat_id"] not in known]
     options.sort(key=lambda o: (o["name"] is None, (o["name"] or "").casefold(), o["chat_id"]))
     return options
 

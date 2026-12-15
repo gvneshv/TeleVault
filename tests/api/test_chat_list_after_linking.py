@@ -22,6 +22,9 @@ OPTIONS = "/api/chats/options"
 RULES = "/api/ingest/ignore-rules"
 
 # What Telegram's chat list holds: one chat the archive has, two it has never seen.
+# seed_chat() defaults to a private chat; the options list reports the type the archive stores.
+ARCHIVED_TYPE = "private"
+
 CATALOG = [
     {"chat_id": 200, "name": "Telegram's name for 200", "chat_type": "group"},
     {"chat_id": -1001000000005, "name": "Zeta News", "chat_type": "channel"},
@@ -59,23 +62,28 @@ def options(client, token, flag=True):
 class TestOptions:
     def test_without_the_flag_only_archived_chats_are_listed(self, client, world):
         dialog_catalog.write_catalog(world["alice_id"], CATALOG)
-        assert options(client, world["alice"], flag=False) == [{"chat_id": 200, "name": "Archived name"}]
+        assert options(client, world["alice"], flag=False) == [{"chat_id": 200, "name": "Archived name", "chat_type": ARCHIVED_TYPE}]
 
     def test_with_the_flag_never_archived_chats_are_added_sorted_by_name(self, client, world):
         dialog_catalog.write_catalog(world["alice_id"], CATALOG)
         got = options(client, world["alice"])
         assert [o["name"] for o in got] == ["alpha group", "Archived name", "Zeta News"]
 
+    def test_every_option_carries_its_chat_type(self, client, world):
+        dialog_catalog.write_catalog(world["alice_id"], CATALOG)
+        types = {o["chat_id"]: o["chat_type"] for o in options(client, world["alice"])}
+        assert types == {200: "private", -1001000000005: "channel", -1001000000006: "supergroup"}
+
     def test_an_archived_chat_keeps_the_archive_s_name_and_appears_once(self, client, world):
         dialog_catalog.write_catalog(world["alice_id"], CATALOG)
-        assert [o for o in options(client, world["alice"]) if o["chat_id"] == 200] == [{"chat_id": 200, "name": "Archived name"}]
+        assert [o for o in options(client, world["alice"]) if o["chat_id"] == 200] == [{"chat_id": 200, "name": "Archived name", "chat_type": ARCHIVED_TYPE}]
 
     def test_with_no_published_list_the_answer_is_just_the_archive(self, client, world):
-        assert options(client, world["alice"]) == [{"chat_id": 200, "name": "Archived name"}]
+        assert options(client, world["alice"]) == [{"chat_id": 200, "name": "Archived name", "chat_type": ARCHIVED_TYPE}]
 
     def test_another_account_s_list_is_never_offered(self, client, world):
         dialog_catalog.write_catalog(world["bob_id"], CATALOG)
-        assert options(client, world["alice"]) == [{"chat_id": 200, "name": "Archived name"}]
+        assert options(client, world["alice"]) == [{"chat_id": 200, "name": "Archived name", "chat_type": ARCHIVED_TYPE}]
 
 
 class TestRulesForChatsTheArchiveHasNotSeen:
