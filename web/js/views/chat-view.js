@@ -42,6 +42,8 @@
 
 import { t, getCurrentLang } from "../i18n.js";
 import { escapeHtml, highlightMatches } from "../lib/dom.js";
+import { clearButtonHtml } from "../lib/search-clear.js";
+import { messageTimeInfo } from "../lib/edit-time.js";
 import { localizeCallLabel } from "../lib/call-labels.js";
 import {
   addFileKindParams,
@@ -1061,6 +1063,15 @@ function renderMessage(message) {
         : formatDateTime(message.deleted_at);
   }
 
+  // An edited message shows when it was LAST edited; hovering the time gives both dates (lib/edit-time.js).
+  const when = messageTimeInfo(message, isEdited, {
+    formatTime,
+    formatDateTime,
+    dayKey,
+    titleFor: (original, edited) =>
+      fill(t("cv.editedTimeTitle"), { original, edited }),
+  });
+
   const classes = [
     "cv-msg",
     isOwnMessage(message) ? "cv-msg--own" : "",
@@ -1110,7 +1121,7 @@ function renderMessage(message) {
     <li class="${classes}" data-id="${message.id}">
       <div class="cv-msg__meta">
         ${renderSenderName(message)}
-        <span class="cv-msg__when"><time class="cv-msg__time" datetime="${escapeHtml(message.date ?? "")}">${escapeHtml(formatTime(message.date))}</time>${renderReceipt(message)}</span>
+        <span class="cv-msg__when"><time class="cv-msg__time${when.edited ? " cv-msg__time--edited" : ""}" datetime="${escapeHtml(when.iso ?? "")}"${when.title ? ` title="${escapeHtml(when.title)}"` : ""}>${escapeHtml(when.text)}</time>${renderReceipt(message)}</span>
       </div>
       ${mediaBlock}
       ${bodyHtml ? `<div class="cv-msg__text">${bodyHtml}</div>` : ""}
@@ -1306,6 +1317,7 @@ function renderConversation() {
         <span class="nav-icon" data-icon="search"></span>
         <input id="cv-chat-search" type="search" maxlength="${CHAT_SEARCH_MAX_LENGTH}" autocomplete="off" spellcheck="false"
           value="${escapeHtml(state.cq)}" placeholder="${escapeHtml(t("cv.chatSearchPlaceholder"))}" aria-label="${escapeHtml(t("cv.chatSearchLabel"))}" />
+        ${clearButtonHtml()}
       </label>
       <span class="cv-date">
         <button type="button" class="cv-date__btn" id="cv-date-btn" title="${escapeHtml(t("cv.dateLabel"))}" aria-label="${escapeHtml(t("cv.dateLabel"))}">
