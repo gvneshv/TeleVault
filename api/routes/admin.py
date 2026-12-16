@@ -23,6 +23,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import text as sql_text
 from sqlalchemy.engine import Connection
 
 import control_db
@@ -34,13 +35,18 @@ from api.schemas import (
     AdminInviteListItemOut,
     AdminInviteListOut,
     AdminInviteOut,
+    AdminStorageOut,
+    AdminStorageServerOut,
+    AdminStorageUserOut,
     AdminUserDeleteOut,
     AdminUserListOut,
     AdminUserOut,
 )
+from config import settings
 from db.deprovisioning import drop_archive_database
 from utils.security import DecodedAccessToken
-from utils.worker_paths import backfill_status_path, heartbeat_path
+from utils.storage_usage import directory_bytes, server_disk
+from utils.worker_paths import backfill_status_path, heartbeat_path, media_dir
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +73,45 @@ def _to_admin_user_out(row: dict) -> AdminUserOut:
 def list_users(control_conn: Connection = Depends(get_control_db)) -> AdminUserListOut:
     rows = control_db.queries.list_users(control_conn)
     return AdminUserListOut(users=[_to_admin_user_out(row) for row in rows])
+
+
+def _archive_database_bytes(control_conn: Connection, archive_ref: str | None) -> int | None:
+    """Size of one account's archive database, or None (no archive, or it is gone).
+    Asked of the server's catalogue (pg_database), not of the archive itself: nothing in it is opened, so no content can be read this way.
+    Selecting FROM pg_database returns no row for a missing database instead of raising, which would abort the surrounding transaction."""
+    if archive_ref is None:
+        return None
+    size = control_conn.execute(sql_text("SELECT pg_database_size(datname) FROM pg_database WHERE datname = :name"), {"name": archive_ref}).scalar()
+    return None if size is None else int(size)
+
+
+@router.get("/storage", response_model=AdminStorageOut, summary="Disk space: the server and every account")
+def storage_overview(control_conn: Connection = Depends(get_control_db)) -> AdminStorageOut:
+    """
+    How full the server's disk is and what each account takes, so the admin can see who nears the limit and whether the disk can carry a higher one.
+
+    Byte counts only (see utils/storage_usage.py for why no archive is opened).
+    Biggest consumer first.
+    Cost: one directory walk per account, fine at this project's scale (tens of accounts); a very large instance would cache it.
+    """
+    limit = settings.media_account_limit_bytes
+    users = []
+    for row in control_db.queries.list_users(control_conn):
+        files = directory_bytes(media_dir(row["id"]))
+        users.append(
+            AdminStorageUserOut(
+                id=row["id"],
+                username=row["username"],
+                is_locked=row["is_locked"],
+                files_bytes=files,
+                database_bytes=_archive_database_bytes(control_conn, row["archive_db_ref"]),
+                limit_bytes=limit,
+                files_percent=files * 100 // limit,
+            )
+        )
+    users.sort(key=lambda u: (-u.files_bytes, u.username.lower()))
+    server = AdminStorageServerOut(**server_disk(settings.data_dir), accounts_files_bytes=sum(u.files_bytes for u in users))
+    return AdminStorageOut(server=server, users=users)
 
 
 @router.post("/users/{user_id}/lock", response_model=AdminActionOut, summary="Lock an account")

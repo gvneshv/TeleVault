@@ -80,3 +80,34 @@ class AdminInviteListItemOut(BaseModel):
 
 class AdminInviteListOut(BaseModel):
     invites: list[AdminInviteListItemOut]
+
+class AdminStorageUserOut(BaseModel):
+    """One account's row in GET /admin/storage: byte counts only, never a name of a chat, a file or a message.
+
+    `files_bytes`: what the account's downloaded files take on disk.
+    `database_bytes`: the size of its archive database (messages, edit history ...); None when the account has no archive or it cannot be measured right now.
+    `limit_bytes` is the same for every account today (MEDIA_ACCOUNT_LIMIT_GB);
+    it is repeated per row so the page needs no second lookup and a future per-account limit changes only this value.
+    `files_percent` is files_bytes against that limit, rounded down, and may exceed 100 (files stored before a lowered limit stay)."""
+
+    id: int
+    username: str
+    is_locked: bool
+    files_bytes: int
+    database_bytes: int | None
+    limit_bytes: int
+    files_percent: int
+
+
+class AdminStorageServerOut(BaseModel):
+    """The disk the data directory lives on, plus how much of it is TeleVault's own account files."""
+
+    total_bytes: int
+    used_bytes: int
+    free_bytes: int
+    accounts_files_bytes: int
+
+
+class AdminStorageOut(BaseModel):
+    server: AdminStorageServerOut
+    users: list[AdminStorageUserOut]

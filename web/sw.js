@@ -150,9 +150,11 @@
  * v85 (Guide back-to-top button): changed js/views/guide.js, css/base.css and i18n/{en,uk}.js.
  * v86 (multi-select blocklist, search clear button, edit times, Guide pop-up/admin section): ADDED js/lib/search-clear.js and js/lib/edit-time.js (both in SHELL_FILES);
  * changed index.html, js/app.js, js/lib/{chat-picker,guide-content}.js, js/views/{settings,chat-view,admin,backfill,guide}.js, css/base.css and i18n/{en,uk}.js.
+ * v87 (admin Storage card): changed css/base.css and i18n/{en,uk}.js.
+ * The new js/lib/admin-storage.js is NOT in SHELL_FILES: like js/views/admin.js it is only loaded (dynamic import) for the admin account.
  */
 
-const CACHE_NAME = "televault-shell-v86";
+const CACHE_NAME = "televault-shell-v87";
 const SHELL_FILES = [
   "/",
   "/index.html",

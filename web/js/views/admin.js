@@ -20,6 +20,7 @@
 import { t } from "../i18n.js";
 import { escapeHtml } from "../lib/dom.js";
 import { clearButtonHtml } from "../lib/search-clear.js";
+import { renderStorageBody } from "../lib/admin-storage.js";
 import { apiFetch, getCurrentUserId } from "../lib/auth.js";
 import { describeError } from "../lib/errors.js";
 import { showAlert, showConfirm, showTypedConfirm } from "../lib/dialog.js";
@@ -44,6 +45,8 @@ const adminViewState = {
   inviteBusy: false,
   inviteExpiresHours: 24,
   inviteResult: null, // { token, expires_at } from the most recent successful create - shown once
+  storage: null, // GET /admin/storage's last result, or { error: true }, or null while loading
+  storageBusy: false,
 };
 
 function formatDate(isoString) {
@@ -486,6 +489,51 @@ function renderInvitesCardShell() {
   `;
 }
 
+// ---------------------------------------------------------------------------
+// storage
+// ---------------------------------------------------------------------------
+
+function renderStorageCardShell() {
+  return `
+    <section class="settings-card settings-card--admin" id="admin-storage-card">
+      <h2>${t("admin.storageCardTitle")}</h2>
+      <p class="settings-help">${t("admin.storageIntro")}</p>
+      <div class="settings-actions">
+        <button type="button" class="modal__btn" id="admin-storage-refresh" ${adminViewState.storageBusy ? "disabled" : ""}>${t("admin.storageRefresh")}</button>
+      </div>
+      <div id="admin-storage-body"></div>
+    </section>
+  `;
+}
+
+function renderStorageBodyInto(root) {
+  const el = root.querySelector("#admin-storage-body");
+  if (!el) return;
+  const s = adminViewState.storage;
+  if (!s) {
+    el.innerHTML = `<div class="empty-state">${t("common.loading")}</div>`;
+  } else if (s.error) {
+    el.innerHTML = `<div class="empty-state">${t("admin.storageLoadFailed")}</div>`;
+  } else {
+    el.innerHTML = renderStorageBody(s);
+  }
+  const btn = root.querySelector("#admin-storage-refresh");
+  if (btn) btn.disabled = adminViewState.storageBusy;
+}
+
+async function loadStorage(root) {
+  adminViewState.storageBusy = true;
+  renderStorageBodyInto(root);
+  try {
+    const res = await apiFetch("/api/admin/storage");
+    adminViewState.storage = res.ok ? await res.json() : { error: true };
+  } catch {
+    adminViewState.storage = { error: true };
+  }
+  adminViewState.storageBusy = false;
+  renderStorageBodyInto(root);
+}
+
 function renderRoot(root) {
   root.innerHTML = `
     <section class="settings-card settings-card--admin">
@@ -497,9 +545,14 @@ function renderRoot(root) {
       <div id="admin-users-list"></div>
       <div id="admin-users-pager"></div>
     </section>
+    ${renderStorageCardShell()}
     ${renderInvitesCardShell()}
   `;
 
+  root
+    .querySelector("#admin-storage-refresh")
+    .addEventListener("click", () => loadStorage(root));
+  renderStorageBodyInto(root);
   root.querySelector("#admin-users-search").addEventListener("input", (e) => {
     adminViewState.usersQuery = e.target.value;
     adminViewState.usersPage = 1;
@@ -561,6 +614,7 @@ function initAdminView() {
 
   renderRoot(root); // shows "loading" immediately
   loadUsers(root);
+  loadStorage(root);
   loadInvites(root);
 }
 

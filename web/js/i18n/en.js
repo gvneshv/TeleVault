@@ -711,6 +711,26 @@ export const en = {
   "admin.copyButton": "Copy",
   "admin.copied": "Copied",
   "admin.copyManual": "Selected - press Ctrl+C",
+  "admin.storageCardTitle": "Storage",
+  "admin.storageIntro":
+    "How full the server's disk is and what each account's downloaded files and archive database take. Only sizes are shown, never anyone's files or messages.",
+  "admin.storageRefresh": "Refresh",
+  "admin.storageServerTitle": "Server disk",
+  "admin.storageServerLine":
+    "{used} used of {total} ({percent}%), {free} free.",
+  "admin.storageAccountsTotal":
+    "Downloaded files of all accounts together: {size}.",
+  "admin.storageAccountsTitle": "Accounts, biggest first",
+  "admin.storageUserFiles": "Files {used} of {limit} ({percent}%)",
+  "admin.storageDatabase": "Archive database {size}",
+  "admin.storageNoArchive": "No archive",
+  "admin.storageNear": "Near the limit",
+  "admin.storageDiskNear": "Disk almost full",
+  "admin.storageDiskOver": "Disk full",
+  "admin.storageOver": "Over the limit",
+  "admin.storageLimitNote":
+    "The files limit is the same for every account (MEDIA_ACCOUNT_LIMIT_GB in the server's .env; change it and restart to apply). The server disk is the one holding the data folder; the database may live on another disk and is not counted in the bar. Sizes are read from the disk, so a half-finished download counts too.",
+  "admin.storageLoadFailed": "Could not load the storage numbers.",
   "auth.invalidInput":
     "Some of the entered values aren't acceptable. Please check them and try again.",
   // Footer / legal pages

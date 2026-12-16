@@ -4539,3 +4539,32 @@ input[type="search"]:not(:placeholder-shown) ~ .search-clear {
   line-height: 1;
   cursor: pointer;
 }
+
+/* Admin -> Storage: the bar of Settings -> Files, with the two warning states.
+   A warning is also written out in words in the row (never colour alone). */
+.files-usage__fill--near,
+.files-usage__fill--over {
+  background: var(--color-seal);
+}
+
+.admin-storage__server {
+  margin: 16px 0;
+}
+
+.admin-storage-row {
+  padding: 10px 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.admin-storage-row:first-child {
+  border-top: 0;
+}
+
+.admin-storage-row .files-usage__bar {
+  margin-top: 6px;
+}
+
+.admin-storage-row--near .admin-user-row__meta strong,
+.admin-storage-row--over .admin-user-row__meta strong {
+  color: var(--color-seal);
+}

@@ -708,6 +708,26 @@ export const uk = {
   "admin.copyButton": "Копіювати",
   "admin.copied": "Скопійовано",
   "admin.copyManual": "Виділено - натисніть Ctrl+C",
+  "admin.storageCardTitle": "Сховище",
+  "admin.storageIntro":
+    "Наскільки заповнений диск сервера і скільки займають завантажені файли та база архіву кожного облікового запису. Показано лише розміри, ніколи не чужі файли чи повідомлення.",
+  "admin.storageRefresh": "Оновити",
+  "admin.storageServerTitle": "Диск сервера",
+  "admin.storageServerLine":
+    "Використано {used} із {total} ({percent}%), вільно {free}.",
+  "admin.storageAccountsTotal":
+    "Завантажені файли всіх облікових записів разом: {size}.",
+  "admin.storageAccountsTitle": "Облікові записи, найбільші першими",
+  "admin.storageUserFiles": "Файли {used} із {limit} ({percent}%)",
+  "admin.storageDatabase": "База архіву {size}",
+  "admin.storageNoArchive": "Немає архіву",
+  "admin.storageNear": "Близько до ліміту",
+  "admin.storageDiskNear": "Диск майже заповнений",
+  "admin.storageDiskOver": "Диск заповнений",
+  "admin.storageOver": "Понад ліміт",
+  "admin.storageLimitNote":
+    "Ліміт файлів однаковий для всіх облікових записів (MEDIA_ACCOUNT_LIMIT_GB у .env сервера; змініть і перезапустіть, щоб застосувати). Диск сервера - той, на якому лежить тека даних. База даних може бути на іншому диску і в смугу не входить. Розміри беруться з диска, тож незавершене завантаження теж враховується.",
+  "admin.storageLoadFailed": "Не вдалося завантажити дані про сховище.",
   "auth.invalidInput":
     "Деякі введені значення неприпустимі. Перевірте їх і спробуйте ще раз.",
   // Футер / юридичні сторінки
