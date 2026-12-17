@@ -181,6 +181,19 @@ corrupted they exit with a message; sign in again under Settings -> Telegram set
 
 ---
 
+### Disk space: the admin's Storage card, per-account limits and a budget
+
+**Admin → Storage** (the admin account only; sizes only, no archive is opened) shows three things:
+- **TeleVault's share**: every account's downloaded files + every archive database + the control database. This is the number to watch for "how much does TeleVault take".
+- **Whole disk**: the file system holding `DATA_DIR`, as the operating system reports it. It counts EVERYTHING on that disk, so with other sites on the same server it is larger than TeleVault's share. That is correct, and it is the number that says whether the next download fits.
+- **Each account**: its files against its limit, and its archive database size.
+
+**`STORAGE_BUDGET_GB`** (optional, `.env`): how much of the disk TeleVault may take. With it set, "TeleVault's share" is measured against the budget instead of the whole disk. It is a yardstick, not a quota: nothing stops writing when it is reached.
+
+**Per-account limit.** `MEDIA_ACCOUNT_LIMIT_GB` is the default. In Admin → Storage, **Change limit** gives one account its own value (whole GB, 1 to 100000, counted like the setting: 1024 cubed, so "10" reads as 10.7 GB on the page) and **Use default** takes it back. The account's own Files bar changes at once; what the downloader enforces changes the next time that account's archiver starts. Files already stored are never removed, so lowering a limit below what is stored only stops further downloads. Each change is written to the audit log (`media_limit_set_by_admin (<bytes> bytes)`). It needs the control database column: after updating the code run `alembic -c alembic_control.ini upgrade head`; until then **Change limit** answers that the database needs updating and nothing else changes.
+
+**A real, enforced share of the disk** (so other sites cannot eat into it, and TeleVault cannot eat into theirs) is an operating-system job, not an application one. The usual ways, from simplest: a separate disk or partition for TeleVault (mounted somewhere like `/srv/televault`, with `DATA_DIR` and the Postgres data volume on it); a logical volume (LVM) of a fixed size; or file-system quotas. Whichever you use, the Whole disk bar then measures exactly that share, because the card asks about the disk `DATA_DIR` lives on. Plan the Postgres volume too: the compose file keeps it in a Docker volume under Docker's own data directory, which may be a different disk from `DATA_DIR`. These commands are distribution-specific and were not rehearsed here; check your system's documentation before partitioning anything.
+
 ## 4. Recovery with `scripts/manage_admin.py`
 
 Run on the server by someone who already has database access. Never reachable over HTTP. Passwords are always prompted

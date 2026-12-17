@@ -9,6 +9,13 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added / changed - admin Storage: layout, TeleVault's own share, per-account limits (2026-12-17)
+
+- **Layout**: on a wide screen the Admin tab is two columns, Users and Invites on the left, Storage on the right (no more gap between Users and Invites); one stack on a phone. Both lists show 4 per page (was 10). Users rows no longer squeeze their facts line beside the buttons on a phone.
+- **TeleVault's share vs the whole disk**: the Storage card used to show only the disk's own "used", which counts everything on the server. It now first shows TeleVault's own total (account files + every archive database + the control database) and then the whole disk, with a note. New optional `STORAGE_BUDGET_GB`: with it, the share is measured against that budget (a yardstick, not a quota). A hard share of a disk is an operating-system job (RUNBOOK.md).
+- **Per-account limit for stored files**: Admin -> Storage -> "Change limit" (whole GB, 1 to 100000, counted like `MEDIA_ACCOUNT_LIMIT_GB`) and "Use default". New column `users.media_limit_bytes` (**control database migration `f1a6c3d58e92`: run `alembic -c alembic_control.ini upgrade head`**; until then the button answers 503 `control_database_not_migrated` and everything else works as before). `PUT /api/admin/users/{id}/media-limit`; audit events `media_limit_set_by_admin (<bytes> bytes)` / `media_limit_reset_by_admin`. The account's own Settings -> Files bar uses it at once; the downloader reads it when that account's archiver starts. Files already stored are never removed.
+- Cache v88 (css and strings; `admin.js` and `admin-storage.js` are lazy and not precached).
+
 ### Added - admin Storage overview (2026-12-16)
 
 - **Admin → Storage card**: how full the server disk is (used / total / free) and, for every account, what its downloaded files take against the per-account limit plus the size of its archive database, biggest first. A row at 80% of the limit or more says "Near the limit", at 100% or more "Over the limit" (in words, not only colour); a disk at 80% or more says "Disk almost full". Backed by `GET /api/admin/storage` (admin only), the numbers by `utils/storage_usage.py`, the markup by `web/js/lib/admin-storage.js` (loaded only for the admin, so not precached; cache v87 because of the strings and CSS).
