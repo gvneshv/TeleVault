@@ -152,7 +152,7 @@ class TestArchiver:
         async def me(client):
             return SimpleNamespace(id=1, first_name="Me")
 
-        async def idle(*args):
+        async def idle(*args, **kwargs):
             await asyncio.sleep(3600)
 
         monkeypatch.setattr(main, "get_authenticated_user", me)

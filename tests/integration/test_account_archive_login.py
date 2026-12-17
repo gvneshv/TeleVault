@@ -61,3 +61,14 @@ def test_an_undecryptable_login_stops_the_worker_instead_of_using_the_server_log
         load_account_context(user_id)
     assert excinfo.value.reason == "archive_login_unreadable"
     assert "garbage" not in str(excinfo.value)
+
+
+def test_the_worker_gets_the_accounts_own_media_limit_or_the_default(linked_account, control_conn):
+    from config import settings
+
+    user_id, _ = linked_account
+    assert load_account_context(user_id).media_limit_bytes == settings.media_account_limit_bytes
+    assert cq.set_media_limit(control_conn, user_id, 3 * 1024**3, actor_id=user_id) == "ok"
+    assert load_account_context(user_id).media_limit_bytes == 3 * 1024**3
+    assert cq.set_media_limit(control_conn, user_id, None, actor_id=user_id) == "ok"
+    assert load_account_context(user_id).media_limit_bytes == settings.media_account_limit_bytes

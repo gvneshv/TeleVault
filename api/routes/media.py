@@ -56,9 +56,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import ProgrammingError
 
+import control_db
 import db
 from db import read_queries
-from api.dependencies import DecodedAccessToken, get_archive_connection, get_archive_write_connection, get_current_user
+from api.dependencies import DecodedAccessToken, get_archive_connection, get_archive_write_connection, get_control_db, get_current_user
 from api.schemas.message import SenderOut
 from config import settings
 from db.queries import RETRYABLE_MEDIA_STATUSES
@@ -255,11 +256,17 @@ class MediaUsageOut(BaseModel):
 
 
 @router.get("/usage", response_model=MediaUsageOut)
-def get_media_usage(conn: Connection = Depends(get_archive_connection)):
-    """What the account's downloaded files take, against the limits, and how many files wait or were refused."""
+def get_media_usage(
+    conn: Connection = Depends(get_archive_connection),
+    current: DecodedAccessToken = Depends(get_current_user),
+    control_conn: Connection = Depends(get_control_db),
+):
+    """What the account's downloaded files take, against the limits, and how many files wait or were refused.
+    The limit is the account's own when the admin set one (Admin -> Storage), else the server default."""
+    user = control_db.queries.get_user_by_id(control_conn, current["user_id"]) or {}
     return {
         **read_queries.get_media_usage(conn),
-        "limit_bytes": settings.media_account_limit_bytes,
+        "limit_bytes": control_db.queries.effective_media_limit_bytes(user, settings.media_account_limit_bytes),
         "max_file_bytes": settings.media_max_file_bytes,
     }
 

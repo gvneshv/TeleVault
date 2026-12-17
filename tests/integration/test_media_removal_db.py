@@ -145,7 +145,7 @@ class TestLoopSweepsFirst:
         order: list[str] = []
         monkeypatch.setattr(media_downloader, "_sweep_orphans", lambda user_id: order.append("sweep") or 0)
 
-        async def first_download(client, user_id):
+        async def first_download(client, user_id, **limits):
             order.append("download")
             raise asyncio.CancelledError
 

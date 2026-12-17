@@ -220,10 +220,13 @@ def _sweep_orphans(user_id: int) -> int:
     return sweep_orphans(user_id, keep)
 
 
-async def media_loop(client: Any, user_id: int, *, sleep=asyncio.sleep) -> None:
+async def media_loop(client: Any, user_id: int, *, account_limit_bytes: int | None = None, sleep=asyncio.sleep) -> None:
     """
     Work through the queue for as long as the archiver runs.
     Cancelled by main.py on shutdown.
+
+    `account_limit_bytes` is this account's own limit (set by the admin; main.py passes it from the account row, read once at start-up);
+    None = the .env default (MEDIA_ACCOUNT_LIMIT_GB).
 
     Never raises for an ordinary problem: a database outage or an unexpected error only skips a pass,
     because archiving messages matters more than downloading their files (the jobs stay pending and are retried).
@@ -243,7 +246,7 @@ async def media_loop(client: Any, user_id: int, *, sleep=asyncio.sleep) -> None:
         logger.error("Media sweep skipped (%s).", type(exc).__name__)
     while True:
         try:
-            outcome = await process_next(client, user_id)
+            outcome = await process_next(client, user_id, account_limit_bytes=account_limit_bytes)
         except asyncio.CancelledError:
             raise
         except FloodWaitError as exc:

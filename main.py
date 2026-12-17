@@ -250,7 +250,7 @@ async def main(user_id: int) -> None:
 
     # The media download queue: fetches the files of messages archived without them (message_media rows with status 'pending'), one at a time and slowly.
     # Best effort and in the background (media_downloader.py): a failing download never stops message archiving.
-    media_task = asyncio.create_task(media_downloader.media_loop(client, user_id))
+    media_task = asyncio.create_task(media_downloader.media_loop(client, user_id, account_limit_bytes=account.media_limit_bytes or None))
 
     # ------------------------------------------------------------------ #
     # 5. Heartbeat loop

@@ -363,6 +363,24 @@ class TestLoop:
             asyncio.run(md.media_loop(client, USER, sleep=sleep))
         return sleeps
 
+    def test_the_accounts_own_limit_reaches_every_download_pass(self, conn, data_dir, monkeypatch):
+        """media_loop() hands the limit main.py read from the account row to process_next(); None means the .env default."""
+        seen = []
+
+        async def fake_process_next(client, user_id, **kwargs):
+            seen.append(kwargs.get("account_limit_bytes"))
+            return None
+
+        monkeypatch.setattr(md, "process_next", fake_process_next)
+
+        async def sleep(seconds):
+            raise asyncio.CancelledError
+
+        for given in (123, None):
+            with pytest.raises(asyncio.CancelledError):
+                asyncio.run(md.media_loop(FakeClient({}), USER, account_limit_bytes=given, sleep=sleep))
+        assert seen == [123, None]
+
     def test_it_pauses_after_a_download_and_polls_when_idle(self, conn, data_dir):
         enqueue(conn, 5)
         sleeps = self.drive(FakeClient({5: telegram_message(file_media(VIDEO))}), stop_after=2)
