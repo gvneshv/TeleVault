@@ -9,6 +9,15 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added - in-app alerts (2026-12-17)
+
+- **What**: while TeleVault is open it now tells you three things without you having to look for them: how many messages were flagged as deleted since you last looked, that the archiver is stopped (so nothing is being saved), and that Telegram ended the linked session. They appear as floating banners (top right on a computer, full width on a phone), as a number on the Chats tab, as a prefix in the page title (`(3) TeleVault`) and, in an installed PWA on a browser that supports the Badging API, as the app-icon badge. "Show" opens Chats -> Deleted and clears everything.
+- **API**: `GET /api/alerts?deleted_since=<ISO time>` returns only counts and states (`server_time`, `deleted_count`, `deleted_latest_at`, `archiver`: running / stopped / session_ended / not_ready). It never carries message text, chat names or senders. It answers 200 for every account state (an unlinked account is `not_ready`, not an error); 401 only for a bad token; 422 for an unreadable or over-long timestamp.
+- **"Seen" is per browser and uses the server's clock**: the last `server_time` this browser got is stored in localStorage per account, so a wrong device clock cannot hide or invent alerts, and the phone and the laptop each report what they have not shown you yet. The first run on a browser announces nothing (it just records the time). No migration.
+- **Not a push notification**: this works only while the app is open (it asks once a minute, not while the tab is hidden). Web Push is the next step and needs keys and, on real phones, HTTPS.
+- The "Start" button on the stopped-archiver banner clicks the nav's own Start/Stop button, so confirmation and error handling are not duplicated. "Hide" lasts for the browser tab's session and the banner returns after the archiver has run and stopped again; the session-ended banner cannot be hidden.
+- Cache v89 (`js/lib/alerts.js` is precached). Tests: `tests/api/test_alerts_api.py`, `tests/unit/test_alerts_js.py`.
+
 ### Added / changed - admin Storage: layout, TeleVault's own share, per-account limits (2026-12-17)
 
 - **Layout**: on a wide screen the Admin tab is two columns, Users and Invites on the left, Storage on the right (no more gap between Users and Invites); one stack on a phone. Both lists show 4 per page (was 10). Users rows no longer squeeze their facts line beside the buttons on a phone.
