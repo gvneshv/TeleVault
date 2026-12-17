@@ -20,7 +20,11 @@
 import { t } from "../i18n.js";
 import { escapeHtml } from "../lib/dom.js";
 import { clearButtonHtml } from "../lib/search-clear.js";
-import { renderStorageBody } from "../lib/admin-storage.js";
+import {
+  renderStorageBody,
+  LIMIT_MIN_GB,
+  LIMIT_MAX_GB,
+} from "../lib/admin-storage.js";
 import { apiFetch, getCurrentUserId } from "../lib/auth.js";
 import { describeError } from "../lib/errors.js";
 import { showAlert, showConfirm, showTypedConfirm } from "../lib/dialog.js";
@@ -29,8 +33,9 @@ import {
   attach as attachPagination,
 } from "../lib/pagination.js";
 
-const USERS_PAGE_SIZE = 10;
-const INVITES_PAGE_SIZE = 10;
+// Small pages on purpose: the two lists sit in one column next to the Storage card, and an instance has a handful of accounts and invites.
+const USERS_PAGE_SIZE = 4;
+const INVITES_PAGE_SIZE = 4;
 
 const adminViewState = {
   /** Tagged union, same shape/reasoning as chatsViewState.lastRender (chats.js). */
@@ -47,6 +52,8 @@ const adminViewState = {
   inviteResult: null, // { token, expires_at } from the most recent successful create - shown once
   storage: null, // GET /admin/storage's last result, or { error: true }, or null while loading
   storageBusy: false,
+  limitEditingId: null, // the account whose "change limit" editor is open in the Storage card
+  limitBusyId: null, // ... and while its save request is running
 };
 
 function formatDate(isoString) {
@@ -515,7 +522,10 @@ function renderStorageBodyInto(root) {
   } else if (s.error) {
     el.innerHTML = `<div class="empty-state">${t("admin.storageLoadFailed")}</div>`;
   } else {
-    el.innerHTML = renderStorageBody(s);
+    el.innerHTML = renderStorageBody(s, {
+      editingId: adminViewState.limitEditingId,
+      busyId: adminViewState.limitBusyId,
+    });
   }
   const btn = root.querySelector("#admin-storage-refresh");
   if (btn) btn.disabled = adminViewState.storageBusy;
@@ -534,8 +544,70 @@ async function loadStorage(root) {
   renderStorageBodyInto(root);
 }
 
+/** Save (whole GB) or clear (null) one account's own files limit, then re-read the numbers. */
+async function saveLimit(root, userId, limitGb) {
+  adminViewState.limitBusyId = userId;
+  renderStorageBodyInto(root);
+  let failure = null;
+  try {
+    const res = await apiFetch(`/api/admin/users/${userId}/media-limit`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ limit_gb: limitGb }),
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      failure =
+        body?.detail?.reason === "control_database_not_migrated"
+          ? t("admin.limitNotMigrated")
+          : t("admin.limitFailed");
+    }
+  } catch {
+    failure = t("admin.limitFailed");
+  }
+  adminViewState.limitBusyId = null;
+  if (failure) {
+    renderStorageBodyInto(root);
+    await showAlert(failure);
+    return;
+  }
+  adminViewState.limitEditingId = null;
+  await loadStorage(root);
+}
+
+/** One delegated listener for the Storage card's body, which is redrawn wholesale and so cannot hold its own listeners. */
+function wireStorageBody(root) {
+  const body = root.querySelector("#admin-storage-body");
+  body.addEventListener("click", (e) => {
+    const edit = e.target.closest("[data-limit-edit]");
+    const cancel = e.target.closest("[data-limit-cancel]");
+    const reset = e.target.closest("[data-limit-reset]");
+    if (edit) {
+      adminViewState.limitEditingId = Number(edit.dataset.limitEdit);
+      renderStorageBodyInto(root);
+      body.querySelector("[data-limit-form] input")?.focus();
+    } else if (cancel) {
+      adminViewState.limitEditingId = null;
+      renderStorageBodyInto(root);
+    } else if (reset) {
+      saveLimit(root, Number(reset.dataset.limitReset), null);
+    }
+  });
+  body.addEventListener("submit", (e) => {
+    const form = e.target.closest("[data-limit-form]");
+    if (!form) return;
+    e.preventDefault();
+    const gb = Number(form.querySelector("input").value);
+    if (Number.isInteger(gb) && gb >= LIMIT_MIN_GB && gb <= LIMIT_MAX_GB) {
+      saveLimit(root, Number(form.dataset.limitForm), gb);
+    }
+  });
+}
+
 function renderRoot(root) {
+  // Two columns on a wide screen (accounts and invites on the left, Storage on the right); one stack below that (css: .admin-col).
   root.innerHTML = `
+    <div class="admin-col">
     <section class="settings-card settings-card--admin">
       <h2>${t("admin.usersCardTitle")}</h2>
       <div class="admin-search">
@@ -545,13 +617,17 @@ function renderRoot(root) {
       <div id="admin-users-list"></div>
       <div id="admin-users-pager"></div>
     </section>
-    ${renderStorageCardShell()}
     ${renderInvitesCardShell()}
+    </div>
+    <div class="admin-col">
+    ${renderStorageCardShell()}
+    </div>
   `;
 
   root
     .querySelector("#admin-storage-refresh")
     .addEventListener("click", () => loadStorage(root));
+  wireStorageBody(root);
   renderStorageBodyInto(root);
   root.querySelector("#admin-users-search").addEventListener("input", (e) => {
     adminViewState.usersQuery = e.target.value;

@@ -152,9 +152,10 @@
  * changed index.html, js/app.js, js/lib/{chat-picker,guide-content}.js, js/views/{settings,chat-view,admin,backfill,guide}.js, css/base.css and i18n/{en,uk}.js.
  * v87 (admin Storage card): changed css/base.css and i18n/{en,uk}.js.
  * The new js/lib/admin-storage.js is NOT in SHELL_FILES: like js/views/admin.js it is only loaded (dynamic import) for the admin account.
+ * v88 (admin layout + limit editor): changed css/base.css and i18n/{en,uk}.js (admin.js and admin-storage.js are lazy, not precached).
  */
 
-const CACHE_NAME = "televault-shell-v87";
+const CACHE_NAME = "televault-shell-v88";
 const SHELL_FILES = [
   "/",
   "/index.html",

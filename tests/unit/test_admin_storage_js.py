@@ -23,21 +23,25 @@ const makeElement = () => {
 };
 globalThis.document = { addEventListener() {}, dispatchEvent() {}, documentElement: { setAttribute() {} }, querySelectorAll: () => [], getElementById: () => null, createElement: makeElement };
 const { renderStorageBody, usageLevel, percentOf } = await import("%(web)s/lib/admin-storage.js");
-const data = {
-  server: { total_bytes: 100e9, used_bytes: 91e9, free_bytes: 9e9, accounts_files_bytes: 12e9 },
-  users: [
-    { id: 2, username: "over<b>", is_locked: false, files_bytes: 11e9, database_bytes: 50e6, limit_bytes: 10e9, files_percent: 110 },
-    { id: 3, username: "near", is_locked: true, files_bytes: 8.5e9, database_bytes: null, limit_bytes: 10e9, files_percent: 85 },
-    { id: 4, username: "fine", is_locked: false, files_bytes: 1e9, database_bytes: 1e6, limit_bytes: 10e9, files_percent: 10 },
-  ],
-};
+const GIB = 1024 ** 3;
+const users = [
+  { id: 2, username: "over<b>", is_locked: false, files_bytes: 11e9, database_bytes: 50e6, limit_bytes: 10 * GIB, limit_is_custom: false, files_percent: 110 },
+  { id: 3, username: "near", is_locked: true, files_bytes: 8.5e9, database_bytes: null, limit_bytes: 10 * GIB, limit_is_custom: true, files_percent: 85 },
+  { id: 4, username: "fine", is_locked: false, files_bytes: 1e9, database_bytes: 1e6, limit_bytes: 10 * GIB, limit_is_custom: false, files_percent: 10 },
+];
+const server = { total_bytes: 100e9, used_bytes: 91e9, free_bytes: 9e9, accounts_files_bytes: 12e9, databases_bytes: 1e9, budget_bytes: null };
+const data = { server, default_limit_bytes: 10 * GIB, users };
+const budgeted = { ...data, server: { ...server, budget_bytes: 20e9 } };
 localStorage.setItem("televault:lang", "en");
 const english = renderStorageBody(data);
+const withBudget = renderStorageBody(budgeted);
+const editingCustom = renderStorageBody(data, { editingId: 3 });
+const editingDefault = renderStorageBody(data, { editingId: 2, busyId: 2 });
 localStorage.setItem("televault:lang", "uk");
-const ukrainian = renderStorageBody(data);
+const ukrainian = renderStorageBody(data, { editingId: 3 });
 const levels = [0, 79, 80, 99, 100, 250].map(usageLevel);
 const percents = [percentOf(1, 3), percentOf(999, 1000), percentOf(5, 0)];
-process.stdout.write(JSON.stringify({ english, ukrainian, levels, percents }));
+process.stdout.write(JSON.stringify({ english, withBudget, editingCustom, editingDefault, ukrainian, levels, percents }));
 """
 
 
@@ -62,9 +66,21 @@ def test_a_row_near_or_over_the_limit_says_so_in_words(out):
     assert accounts.count("Over the limit") == 1 and accounts.count("Near the limit") == 1  # the 10% account says nothing
 
 
-def test_the_server_disk_line_has_used_total_and_free(out):
-    assert "91 GB used of 100 GB (91%), 9 GB free." in out["english"]
-    assert "Disk almost full" in out["english"].split("Accounts, biggest first")[0]  # a 91% full disk is flagged too, in disk words
+def test_without_a_budget_the_share_is_measured_against_the_whole_disk(out):
+    html = out["english"]
+    assert "13 GB used of the whole 100 GB disk (13%)." in html  # files 12 GB + databases 1 GB, not the disk's own 91 GB
+    assert "Downloaded files 12 GB · archive databases and control database 1 GB." in html
+
+
+def test_with_a_budget_the_share_is_measured_against_it(out):
+    assert "13 GB used of the 20 GB budget (65%)." in out["withBudget"]
+    assert "whole 100 GB disk" not in out["withBudget"]
+
+
+def test_the_whole_disk_has_its_own_line_and_warning(out):
+    html = out["english"]
+    assert "91 GB used of 100 GB (91%), 9 GB free." in html
+    assert "Disk almost full" in html and "counts everything on it" in html
 
 
 def test_a_username_is_escaped(out):
@@ -73,6 +89,26 @@ def test_a_username_is_escaped(out):
 
 def test_an_account_without_an_archive_says_so_and_a_locked_one_is_marked(out):
     assert "No archive" in out["english"] and "Locked" in out["english"]
+
+
+def test_every_row_offers_to_change_the_limit_and_a_custom_one_is_badged(out):
+    accounts = out["english"].split("Accounts, biggest first")[1]
+    assert accounts.count("data-limit-edit=") == 3
+    assert accounts.count("Custom limit") == 1
+
+
+def test_the_editor_opens_for_one_account_with_its_limit_in_whole_gb(out):
+    html = out["editingCustom"]
+    assert html.count("data-limit-form=") == 1 and 'data-limit-form="3"' in html
+    assert 'value="10"' in html  # 10 GiB = what MEDIA_ACCOUNT_LIMIT_GB=10 means; the editor uses that unit, the page shows decimal GB
+    assert "data-limit-reset=" in html  # a custom limit can be put back on the default
+    assert 'data-limit-edit="3"' not in html  # its own button is replaced by the editor
+
+
+def test_the_editor_of_an_account_on_the_default_has_no_reset_and_disables_while_saving(out):
+    html = out["editingDefault"]
+    assert "data-limit-reset=" not in html
+    assert html.count(" disabled") >= 3
 
 
 def test_the_same_card_renders_in_ukrainian(out):
@@ -88,4 +124,19 @@ def test_the_bar_values_stay_inside_0_to_100(out):
 def test_the_new_lib_is_not_precached_but_the_cache_was_bumped():
     sw = (REPO_ROOT / "web" / "sw.js").read_text(encoding="utf-8")
     assert "admin-storage.js" not in sw.split("SHELL_FILES")[-1]
-    assert 'CACHE_NAME = "televault-shell-v87"' in sw
+    assert 'CACHE_NAME = "televault-shell-v88"' in sw
+
+
+def test_the_admin_lists_are_small_pages_in_two_columns():
+    source = (REPO_ROOT / "web" / "js" / "views" / "admin.js").read_text(encoding="utf-8")
+    assert "USERS_PAGE_SIZE = 4" in source and "INVITES_PAGE_SIZE = 4" in source
+    assert source.count('class="admin-col"') == 2
+    css = (REPO_ROOT / "web" / "css" / "base.css").read_text(encoding="utf-8")
+    assert ".admin-col {\n  display: contents;" in css
+
+
+def test_the_editor_bounds_match_the_servers():
+    from utils.validation import MEDIA_LIMIT_MAX_GB, MEDIA_LIMIT_MIN_GB
+
+    source = (REPO_ROOT / "web" / "js" / "lib" / "admin-storage.js").read_text(encoding="utf-8")
+    assert f"LIMIT_MIN_GB = {MEDIA_LIMIT_MIN_GB};" in source and f"LIMIT_MAX_GB = {MEDIA_LIMIT_MAX_GB};" in source

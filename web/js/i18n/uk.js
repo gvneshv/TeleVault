@@ -710,13 +710,32 @@ export const uk = {
   "admin.copyManual": "Виділено - натисніть Ctrl+C",
   "admin.storageCardTitle": "Сховище",
   "admin.storageIntro":
-    "Наскільки заповнений диск сервера і скільки займають завантажені файли та база архіву кожного облікового запису. Показано лише розміри, ніколи не чужі файли чи повідомлення.",
+    "Скільки диска займає TeleVault (завантажені файли та бази даних), наскільки заповнений диск сервера і скільки займає кожен обліковий запис відносно свого ліміту. Показано лише розміри, ніколи не чужі файли чи повідомлення.",
+  "admin.storageShareTitle": "Частка TeleVault",
+  "admin.storageShareBudget":
+    "Використано {used} із бюджету {capacity} ({percent}%).",
+  "admin.storageShareDisk":
+    "Використано {used} з усього диска {capacity} ({percent}%).",
+  "admin.storageBreakdown":
+    "Завантажені файли {files} · бази архівів і керуюча база {databases}.",
+  "admin.storageServerTitle": "Увесь диск",
+  "admin.storageDiskNote":
+    "Цифра диска враховує все, що на ньому лежить, а не лише TeleVault: інші сайти та сама система теж. Задайте STORAGE_BUDGET_GB у .env сервера, щоб міряти TeleVault відносно виділеної частки диска.",
+  "admin.storageLimitNote":
+    "Типовий ліміт файлів: {default} на обліковий запис. Свій ліміт одразу змінює смугу «Файли» цього облікового запису, а завантаження - під час наступного запуску його архіватора; уже збережені файли ніколи не видаляються. Розміри беруться з диска, тож незавершене завантаження теж враховується.",
+  "admin.limitChange": "Змінити ліміт",
+  "admin.limitLabel": "Ліміт, ГБ",
+  "admin.limitSave": "Зберегти",
+  "admin.limitUseDefault": "Типовий",
+  "admin.limitCancel": "Скасувати",
+  "admin.limitCustomBadge": "Свій ліміт",
+  "admin.limitSaved": "Ліміт збережено.",
+  "admin.limitNotMigrated":
+    "Спершу потрібно оновити керуючу базу: виконайте на сервері `alembic -c alembic_control.ini upgrade head` і спробуйте ще раз.",
+  "admin.limitFailed": "Не вдалося зберегти ліміт.",
   "admin.storageRefresh": "Оновити",
-  "admin.storageServerTitle": "Диск сервера",
   "admin.storageServerLine":
     "Використано {used} із {total} ({percent}%), вільно {free}.",
-  "admin.storageAccountsTotal":
-    "Завантажені файли всіх облікових записів разом: {size}.",
   "admin.storageAccountsTitle": "Облікові записи, найбільші першими",
   "admin.storageUserFiles": "Файли {used} із {limit} ({percent}%)",
   "admin.storageDatabase": "База архіву {size}",
@@ -725,8 +744,6 @@ export const uk = {
   "admin.storageDiskNear": "Диск майже заповнений",
   "admin.storageDiskOver": "Диск заповнений",
   "admin.storageOver": "Понад ліміт",
-  "admin.storageLimitNote":
-    "Ліміт файлів однаковий для всіх облікових записів. Диск сервера - той, на якому лежить тека даних. База даних може бути на іншому диску і в смугу не входить. Розміри беруться з диска, тож незавершене завантаження теж враховується.",
   "admin.storageLoadFailed": "Не вдалося завантажити дані про сховище.",
   "auth.invalidInput":
     "Деякі введені значення неприпустимі. Перевірте їх і спробуйте ще раз.",

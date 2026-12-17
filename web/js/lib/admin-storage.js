@@ -16,6 +16,10 @@ import { formatBytes } from "./media-view.js";
 const fill = (text, values) =>
   text.replace(/\{(\w+)\}/g, (_, k) => String(values[k] ?? ""));
 
+/** The bounds of the limit editor: the same as the server's (utils/validation.py MEDIA_LIMIT_MIN_GB / MEDIA_LIMIT_MAX_GB). */
+const LIMIT_MIN_GB = 1;
+const LIMIT_MAX_GB = 100000;
+
 /** At or above this share of the limit (or of the disk) a row is flagged "near". */
 const NEAR_PERCENT = 80;
 
@@ -50,28 +54,73 @@ function levelWord(level, disk = false) {
   return "";
 }
 
-/** The disk block: used of total, what is free, and how much of that is accounts' files. */
+/** The big block: TeleVault's own share (files + databases) against the budget or the whole disk, then the whole disk's own numbers. */
 function renderServerBlock(server) {
-  const percent = percentOf(server.used_bytes, server.total_bytes);
-  // Free space is what matters for "will the next download fit", so the warning keys off it too.
-  const level = usageLevel(percent);
-  const text = fill(t("admin.storageServerLine"), {
+  const mine = server.accounts_files_bytes + server.databases_bytes;
+  // With a budget the share is measured against it ("this is what TeleVault may take"); without one, against the whole disk.
+  const hasBudget = server.budget_bytes != null;
+  const capacity = hasBudget ? server.budget_bytes : server.total_bytes;
+  const sharePercent = percentOf(mine, capacity);
+  const shareLevel = usageLevel(sharePercent);
+  const shareText = fill(
+    t(hasBudget ? "admin.storageShareBudget" : "admin.storageShareDisk"),
+    {
+      used: formatBytes(mine),
+      capacity: formatBytes(capacity),
+      percent: sharePercent,
+    },
+  );
+  const shareWord = levelWord(shareLevel);
+  const breakdown = fill(t("admin.storageBreakdown"), {
+    files: formatBytes(server.accounts_files_bytes),
+    databases: formatBytes(server.databases_bytes),
+  });
+
+  const diskPercent = percentOf(server.used_bytes, server.total_bytes);
+  const diskLevel = usageLevel(diskPercent);
+  const diskText = fill(t("admin.storageServerLine"), {
     used: formatBytes(server.used_bytes),
     total: formatBytes(server.total_bytes),
     free: formatBytes(server.free_bytes),
-    percent,
+    percent: diskPercent,
   });
-  const word = levelWord(level, true);
+  const diskWord = levelWord(diskLevel, true);
   return `
     <div class="admin-storage__server">
+      <h3 class="files-usage__title">${t("admin.storageShareTitle")}</h3>
+      ${bar(sharePercent, shareLevel, shareText)}
+      <p class="settings-help">${escapeHtml(shareText)}${shareWord ? ` <strong>${escapeHtml(shareWord)}</strong>` : ""}</p>
+      <p class="settings-help">${escapeHtml(breakdown)}</p>
+    </div>
+    <div class="admin-storage__server">
       <h3 class="files-usage__title">${t("admin.storageServerTitle")}</h3>
-      ${bar(percent, level, text)}
-      <p class="settings-help">${escapeHtml(text)}${word ? ` <strong>${escapeHtml(word)}</strong>` : ""}</p>
-      <p class="settings-help">${escapeHtml(fill(t("admin.storageAccountsTotal"), { size: formatBytes(server.accounts_files_bytes) }))}</p>
+      ${bar(diskPercent, diskLevel, diskText)}
+      <p class="settings-help">${escapeHtml(diskText)}${diskWord ? ` <strong>${escapeHtml(diskWord)}</strong>` : ""}</p>
+      <p class="settings-help">${t("admin.storageDiskNote")}</p>
     </div>`;
 }
 
-function renderUserRow(user) {
+/** The inline editor that replaces a row's "Change limit" button.
+ *  The number is whole GB, counted like MEDIA_ACCOUNT_LIMIT_GB. */
+function renderLimitEditor(user, busy) {
+  const current = Math.max(1, Math.round(user.limit_bytes / 1024 ** 3));
+  const reset = user.limit_is_custom
+    ? `<button type="button" class="modal__btn" data-limit-reset="${user.id}" ${busy ? "disabled" : ""}>${t("admin.limitUseDefault")}</button>`
+    : "";
+  return `
+    <form class="admin-limit-form" data-limit-form="${user.id}">
+      <label class="admin-limit-form__label">${t("admin.limitLabel")}
+        <input type="number" inputmode="numeric" min="${LIMIT_MIN_GB}" max="${LIMIT_MAX_GB}" step="1" value="${current}" required ${busy ? "disabled" : ""} />
+      </label>
+      <span class="admin-limit-form__buttons">
+        <button type="submit" class="modal__btn modal__btn--primary" ${busy ? "disabled" : ""}>${t("admin.limitSave")}</button>
+        ${reset}
+        <button type="button" class="modal__btn" data-limit-cancel ${busy ? "disabled" : ""}>${t("admin.limitCancel")}</button>
+      </span>
+    </form>`;
+}
+
+function renderUserRow(user, ui) {
   const level = usageLevel(user.files_percent);
   const word = levelWord(level);
   const files = fill(t("admin.storageUserFiles"), {
@@ -88,25 +137,44 @@ function renderUserRow(user) {
   const locked = user.is_locked
     ? ` <span class="info-badge admin-user-row__locked-badge">${t("admin.statusLocked")}</span>`
     : "";
+  const custom = user.limit_is_custom
+    ? ` <span class="info-badge">${t("admin.limitCustomBadge")}</span>`
+    : "";
+  const editing = ui.editingId === user.id;
+  const control = editing
+    ? renderLimitEditor(user, ui.busyId === user.id)
+    : `<button type="button" class="modal__btn admin-storage-row__change" data-limit-edit="${user.id}">${t("admin.limitChange")}</button>`;
   return `
     <li class="admin-storage-row admin-storage-row--${level}">
-      <div class="admin-user-row__top"><span class="admin-user-row__name">${escapeHtml(user.username)}</span>${locked}</div>
+      <div class="admin-user-row__top"><span class="admin-user-row__name">${escapeHtml(user.username)}</span>${locked}${custom}</div>
       ${bar(user.files_percent, level, `${user.username}: ${files}`)}
       <div class="admin-user-row__meta">${escapeHtml(files)}${word ? ` · <strong>${escapeHtml(word)}</strong>` : ""} · ${escapeHtml(db)}</div>
+      ${control}
     </li>`;
 }
 
 /**
  * The inside of the Storage card for a loaded result.
- * @param {{server: object, users: object[]}} data the response of GET /api/admin/storage
+ * @param {{server: object, default_limit_bytes: number, users: object[]}} data the response of GET /api/admin/storage
+ * @param {{editingId?: number|null, busyId?: number|null}} [ui] which account's limit editor is open, and whether it is saving
  */
-function renderStorageBody(data) {
-  const rows = data.users.map(renderUserRow).join("");
+function renderStorageBody(data, ui = {}) {
+  const rows = data.users.map((u) => renderUserRow(u, ui)).join("");
+  const note = fill(t("admin.storageLimitNote"), {
+    default: formatBytes(data.default_limit_bytes),
+  });
   return `
     ${renderServerBlock(data.server)}
     <h3 class="files-usage__title">${t("admin.storageAccountsTitle")}</h3>
     <ul class="admin-user-list">${rows}</ul>
-    <p class="settings-help">${t("admin.storageLimitNote")}</p>`;
+    <p class="settings-help">${escapeHtml(note)}</p>`;
 }
 
-export { renderStorageBody, usageLevel, percentOf, NEAR_PERCENT };
+export {
+  renderStorageBody,
+  usageLevel,
+  percentOf,
+  NEAR_PERCENT,
+  LIMIT_MIN_GB,
+  LIMIT_MAX_GB,
+};

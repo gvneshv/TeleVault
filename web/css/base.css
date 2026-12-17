@@ -1299,13 +1299,28 @@ A message (session ended, archive missing) wraps onto its own line below. */
   opacity: 0.55;
 }
 
-/* Admin tab: the users list and the invites form side by side on a wide screen (each is its own column); stacked below that, as before. */
+/* Admin tab.
+   Below 1000px the two .admin-col wrappers are transparent (display: contents), so the cards simply stack: users, invites, storage.
+   On a wide screen it is two columns: accounts and invites on the left, Storage on the right.
+   The columns are real boxes, not grid cells of the cards themselves:
+   a tall Storage card would otherwise stretch the first row and leave a gap between users and invites. */
+.admin-col {
+  display: contents;
+}
+
 @media (min-width: 1000px) {
   #admin-root {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 20px;
     align-items: start;
+  }
+
+  .admin-col {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    min-width: 0;
   }
 
   #admin-root .settings-card--admin {
@@ -4567,4 +4582,43 @@ input[type="search"]:not(:placeholder-shown) ~ .search-clear {
 .admin-storage-row--near .admin-user-row__meta strong,
 .admin-storage-row--over .admin-user-row__meta strong {
   color: var(--color-seal);
+}
+
+/* Admin -> Storage: the per-account limit control. */
+.admin-storage-row__change {
+  margin-top: 8px;
+}
+
+.admin-limit-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 14px;
+  margin-top: 8px;
+}
+
+.admin-limit-form__label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.85rem;
+}
+
+.admin-limit-form__label input {
+  width: 8rem;
+}
+
+.admin-limit-form__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Admin -> Users on a phone: the facts line took what the two buttons left (a column a few characters wide in Ukrainian).
+   Give it the full width and let the buttons wrap below it. */
+@media (max-width: 640px) {
+  .admin-user-row__body {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
 }
