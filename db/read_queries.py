@@ -1220,6 +1220,21 @@ def get_message_count(conn: Connection) -> int:
     return int(conn.execute(sql_text("SELECT COUNT(*) FROM messages")).scalar() or 0)
 
 
+def count_deleted_since(conn: Connection, since: datetime) -> tuple[int, datetime | None]:
+    """
+    How many messages were flagged as deleted AFTER `since` (a timestamp, compared with `deleted_at`), and when the newest of them was flagged.
+
+    Feeds the "N new deleted messages" alert (api/routes/alerts.py).
+    Uses the partial index on is_deleted, so the cost follows the number of deleted messages, not the size of the archive.
+    `since` must be timezone-aware (the column is TIMESTAMPTZ).
+    """
+    row = conn.execute(
+        sql_text("SELECT COUNT(*), MAX(deleted_at) FROM messages WHERE is_deleted AND deleted_at > :since"),
+        {"since": since},
+    ).one()
+    return int(row[0]), row[1]
+
+
 # ---------------------------------------------------------------------------
 # Backfill
 # ---------------------------------------------------------------------------

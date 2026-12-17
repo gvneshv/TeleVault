@@ -36,7 +36,7 @@ from config import APP_VERSION, settings
 from control_db import queries as cq
 from utils.logging_setup import setup_logging
 
-from .routes import auth, chats, messages, deleted, stats, health, backfill, media, telethon, telegram, telegram_sessions, archive, ingest, auto_read, senders, admin
+from .routes import alerts, auth, chats, messages, deleted, stats, health, backfill, media, telethon, telegram, telegram_sessions, archive, ingest, auto_read, senders, admin
 
 logger = logging.getLogger(__name__)
 
@@ -231,6 +231,7 @@ async def database_not_migrated(request: Request, exc: ProgrammingError) -> JSON
 
 app.include_router(auth.router,      prefix="/api")
 app.include_router(health.router,    prefix="/api")
+app.include_router(alerts.router,    prefix="/api")
 app.include_router(chats.router,     prefix="/api")
 app.include_router(messages.router,  prefix="/api")
 app.include_router(deleted.router,   prefix="/api")
