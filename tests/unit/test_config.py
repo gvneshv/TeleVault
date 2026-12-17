@@ -108,6 +108,22 @@ def test_device_identity_can_be_overridden_and_a_blank_override_falls_back(env):
     assert s.telegram_app_version == config.APP_VERSION
 
 
+class TestStorageBudget:
+    def test_it_is_off_by_default(self, env):
+        assert config._load().storage_budget_bytes == 0
+
+    def test_it_is_read_in_gb_and_kept_in_bytes(self, env):
+        env.setenv("STORAGE_BUDGET_GB", "40")
+        assert config._load().storage_budget_bytes == 40 * 1024**3
+
+    @pytest.mark.parametrize("bad", ["lots", "1.5", "-1", "2000000"])
+    def test_a_bad_value_stops_startup_and_names_the_variable(self, env, bad):
+        env.setenv("STORAGE_BUDGET_GB", bad)
+        with pytest.raises(SystemExit) as exc:
+            config._load()
+        assert "STORAGE_BUDGET_GB" in str(exc.value)
+
+
 class TestMediaLimits:
     def test_defaults_are_fifty_megabytes_per_file_and_ten_gigabytes_per_account(self, env):
         s = config._load()

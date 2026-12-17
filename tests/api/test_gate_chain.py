@@ -84,7 +84,7 @@ ADMIN_ONLY = [(m, p) for m, p in PROTECTED if p.startswith("/api/admin")]
 
 
 def test_admin_endpoints_were_found():
-    assert len(ADMIN_ONLY) == 8
+    assert len(ADMIN_ONLY) == 9
 
 
 @pytest.mark.parametrize("method, path", ADMIN_ONLY, ids=[f"{m} {p}" for m, p in ADMIN_ONLY])

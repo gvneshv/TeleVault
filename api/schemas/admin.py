@@ -12,6 +12,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
+from utils.validation import MEDIA_LIMIT_MAX_GB, MEDIA_LIMIT_MIN_GB
+
 
 class AdminUserOut(BaseModel):
     """One row of GET /admin/users.
@@ -96,6 +98,7 @@ class AdminStorageUserOut(BaseModel):
     files_bytes: int
     database_bytes: int | None
     limit_bytes: int
+    limit_is_custom: bool
     files_percent: int
 
 
@@ -106,8 +109,21 @@ class AdminStorageServerOut(BaseModel):
     used_bytes: int
     free_bytes: int
     accounts_files_bytes: int
+    # Every archive database plus the control database, from the PostgreSQL server's catalogue.
+    databases_bytes: int
+    # STORAGE_BUDGET_GB in bytes, or None when the admin has not set one.
+    # With it, "TeleVault's share" is measured against it, not against the whole disk.
+    budget_bytes: int | None
 
 
 class AdminStorageOut(BaseModel):
     server: AdminStorageServerOut
+    default_limit_bytes: int
     users: list[AdminStorageUserOut]
+
+
+class AdminMediaLimitIn(BaseModel):
+    """PUT /admin/users/{id}/media-limit.
+    `limit_gb` in GB counted like MEDIA_ACCOUNT_LIMIT_GB (1024 cubed); null puts the account back on the default."""
+
+    limit_gb: int | None = Field(default=None, ge=MEDIA_LIMIT_MIN_GB, le=MEDIA_LIMIT_MAX_GB)

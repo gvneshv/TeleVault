@@ -35,6 +35,7 @@ from api.schemas import (
     AdminInviteListItemOut,
     AdminInviteListOut,
     AdminInviteOut,
+    AdminMediaLimitIn,
     AdminStorageOut,
     AdminStorageServerOut,
     AdminStorageUserOut,
@@ -88,30 +89,74 @@ def _archive_database_bytes(control_conn: Connection, archive_ref: str | None) -
 @router.get("/storage", response_model=AdminStorageOut, summary="Disk space: the server and every account")
 def storage_overview(control_conn: Connection = Depends(get_control_db)) -> AdminStorageOut:
     """
-    How full the server's disk is and what each account takes, so the admin can see who nears the limit and whether the disk can carry a higher one.
+    How much TeleVault takes, how full the disk is, and what each account takes against its limit,
+    so the admin can see who nears the limit and whether the disk can carry a higher one.
+
+    TeleVault's own total = every account's files + every archive database + the control database.
+    It is deliberately not "the disk's used space": the server may host other things, and those must not be mistaken for the archive.
+    The disk numbers are still returned (the room left is a fact about the disk, whoever filled it).
 
     Byte counts only (see utils/storage_usage.py for why no archive is opened).
     Biggest consumer first.
     Cost: one directory walk per account, fine at this project's scale (tens of accounts); a very large instance would cache it.
     """
-    limit = settings.media_account_limit_bytes
+    default_limit = settings.media_account_limit_bytes
     users = []
+    archive_db_total = 0
     for row in control_db.queries.list_users(control_conn):
         files = directory_bytes(media_dir(row["id"]))
+        limit = control_db.queries.effective_media_limit_bytes(row, default_limit)
+        db_bytes = _archive_database_bytes(control_conn, row["archive_db_ref"])
+        archive_db_total += db_bytes or 0
         users.append(
             AdminStorageUserOut(
                 id=row["id"],
                 username=row["username"],
                 is_locked=row["is_locked"],
                 files_bytes=files,
-                database_bytes=_archive_database_bytes(control_conn, row["archive_db_ref"]),
+                database_bytes=db_bytes,
                 limit_bytes=limit,
+                limit_is_custom=bool(row.get("media_limit_bytes")),
                 files_percent=files * 100 // limit,
             )
         )
     users.sort(key=lambda u: (-u.files_bytes, u.username.lower()))
-    server = AdminStorageServerOut(**server_disk(settings.data_dir), accounts_files_bytes=sum(u.files_bytes for u in users))
-    return AdminStorageOut(server=server, users=users)
+    control_size = control_conn.execute(sql_text("SELECT pg_database_size(current_database())")).scalar()
+    server = AdminStorageServerOut(
+        **server_disk(settings.data_dir),
+        accounts_files_bytes=sum(u.files_bytes for u in users),
+        databases_bytes=archive_db_total + int(control_size or 0),
+        budget_bytes=settings.storage_budget_bytes or None,
+    )
+    return AdminStorageOut(server=server, default_limit_bytes=default_limit, users=users)
+
+
+@router.put("/users/{user_id}/media-limit", response_model=AdminActionOut, summary="Set one account's limit for stored files")
+def set_media_limit(
+    user_id: int,
+    body: AdminMediaLimitIn,
+    current: DecodedAccessToken = Depends(get_current_user),
+    control_conn: Connection = Depends(get_control_db),
+) -> AdminActionOut:
+    """
+    Give the account its own limit for stored files (whole GB counted like MEDIA_ACCOUNT_LIMIT_GB), or `null` to put it back on the default.
+
+    What it changes: the bar in the account's Settings -> Files at once, and what the downloader enforces the next time that account's archiver starts
+    (the worker reads its limit once, at start-up).
+    Files already stored are never removed, so lowering a limit below what is stored only stops further downloads.
+    The change is written to the audit log with the new value.
+    Answers 503 `control_database_not_migrated` until `alembic -c alembic_control.ini upgrade head` has added the column.
+    """
+    limit_bytes = None if body.limit_gb is None else body.limit_gb * 1024**3
+    outcome = control_db.queries.set_media_limit(control_conn, user_id, limit_bytes, actor_id=current["user_id"])
+    if outcome == "no_user":
+        raise HTTPException(status_code=404, detail="No such user.")
+    if outcome == "not_migrated":
+        raise HTTPException(
+            status_code=503,
+            detail={"reason": "control_database_not_migrated", "message": "Run `alembic -c alembic_control.ini upgrade head` first."},
+        )
+    return AdminActionOut()
 
 
 @router.post("/users/{user_id}/lock", response_model=AdminActionOut, summary="Lock an account")

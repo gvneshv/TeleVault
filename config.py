@@ -13,8 +13,7 @@ Why a dataclass rather than reading os.environ inline?
   - Missing required values fail loudly at startup, not halfway through a run.
  
 Required .env keys:       FERNET_KEY, JWT_SECRET
-Optional (have defaults): CONTROL_DATABASE_URL, DATA_DIR, MEDIA_MAX_FILE_MB, MEDIA_ACCOUNT_LIMIT_GB, BACKFILL_COOLDOWN_HOURS, LOG_LEVEL, LOG_FILE, ENABLE_API_DOCS,
-                          TELEGRAM_DEVICE_MODEL, TELEGRAM_SYSTEM_VERSION, TELEGRAM_APP_VERSION (how this client names itself to Telegram, see utils/telegram_client.py)
+Optional (have defaults): CONTROL_DATABASE_URL, DATA_DIR, MEDIA_MAX_FILE_MB, MEDIA_ACCOUNT_LIMIT_GB, STORAGE_BUDGET_GB, BACKFILL_COOLDOWN_HOURS, LOG_LEVEL, LOG_FILE, ENABLE_API_DOCS, TELEGRAM_DEVICE_MODEL, TELEGRAM_SYSTEM_VERSION, TELEGRAM_APP_VERSION (how this client names itself to Telegram, see utils/telegram_client.py)
 Optional (no default - None means "not configured"): TELEVAULT_BOOTSTRAP_ADMIN_TOKEN
                   (see Settings.bootstrap_admin_token below;
                   the API server refuses to start if it is unset AND no admin account exists yet - see api/server.py's _ensure_first_admin_is_possible)
@@ -190,6 +189,12 @@ class Settings:
     media_max_file_bytes: int
     media_account_limit_bytes: int
 
+    # --- Storage budget (the admin's Storage card, api/routes/admin.py) ---
+    # How much disk space TeleVault is ALLOWED to take on this server, in BYTES; 0 = not set (the card then measures against the whole disk).
+    # Purely informational: it is the denominator of the "TeleVault's share" bar, nothing stops writing at the budget.
+    # It exists because the server may also host other things, and the disk's own "used" number counts all of them.
+    storage_budget_bytes: int
+
     # --- Backfill cooldown (api/routes/backfill.py, backfill.py) ---
     # After a backfill COMPLETES, no new one may start for this many seconds - for every backfill of the account, whatever chat it covers.
     # Reading history in bulk is what Telegram's flood limits exist for, and its API terms hold the shared api_id responsible for abuse.
@@ -247,6 +252,7 @@ def _load() -> Settings:
         enable_api_docs=        enable_api_docs,
         media_max_file_bytes=   _positive_int("MEDIA_MAX_FILE_MB", 50) * 1024 * 1024,
         media_account_limit_bytes=_positive_int("MEDIA_ACCOUNT_LIMIT_GB", 10) * 1024 * 1024 * 1024,
+        storage_budget_bytes=   _bounded_int("STORAGE_BUDGET_GB", 0, 0, 1_000_000) * 1024 * 1024 * 1024,
         backfill_cooldown_seconds=_bounded_int("BACKFILL_COOLDOWN_HOURS", 24, 0, 168) * 3600,
         telegram_device_model=  _optional("TELEGRAM_DEVICE_MODEL", "TeleVault Server"),
         telegram_system_version=_optional("TELEGRAM_SYSTEM_VERSION", _default_system_version()),
