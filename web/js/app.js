@@ -36,6 +36,7 @@ import { initBackfillView } from "./views/backfill.js";
 import { initSettingsView, refreshSettingsView } from "./views/settings.js";
 import { initGuideView } from "./views/guide.js";
 import { installSearchClear } from "./lib/search-clear.js";
+import { startAlerts } from "./lib/alerts.js";
 import { t } from "./i18n.js";
 import { logout, isAdmin, fetchCurrentUser } from "./lib/auth.js";
 import { renderIcons, setIcon } from "./lib/icons.js";
@@ -157,6 +158,7 @@ function recallView() {
 
 document.addEventListener("DOMContentLoaded", () => {
   installSearchClear();
+  startAlerts();
   renderIcons();
   initNavCollapse();
   startAutoRefresh();

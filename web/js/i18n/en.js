@@ -1047,4 +1047,15 @@ export const en = {
   "guide.trouble.dberror.t": "“The database has not been set up”",
   "guide.trouble.dberror.b":
     "This is a server-side step that was skipped, not something you did. Tell whoever runs this TeleVault: the database migrations need to be run (see RUNBOOK.md).",
+  "alerts.region": "Alerts",
+  "alerts.deleted": "{n} new deleted messages since you last looked.",
+  "alerts.show": "Show",
+  "alerts.dismiss": "Dismiss",
+  "alerts.stopped":
+    "The archiver is stopped: new messages and deletions are not being saved.",
+  "alerts.start": "Start",
+  "alerts.hide": "Hide",
+  "alerts.sessionEnded":
+    "Telegram ended the linked session. The archiver cannot save anything until you link Telegram again.",
+  "alerts.openSettings": "Open Settings",
 };

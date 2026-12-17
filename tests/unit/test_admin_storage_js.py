@@ -3,6 +3,7 @@
 What it cannot show is the layout - checked once in a real browser."""
 
 import json
+import re
 import shutil
 import subprocess
 
@@ -124,7 +125,9 @@ def test_the_bar_values_stay_inside_0_to_100(out):
 def test_the_new_lib_is_not_precached_but_the_cache_was_bumped():
     sw = (REPO_ROOT / "web" / "sw.js").read_text(encoding="utf-8")
     assert "admin-storage.js" not in sw.split("SHELL_FILES")[-1]
-    assert 'CACHE_NAME = "televault-shell-v88"' in sw
+    # "at least v88": later shell changes bump it again, and this test must not pin the current number.
+    match = re.search(r'CACHE_NAME = "televault-shell-v(\d+)"', sw)
+    assert match and int(match.group(1)) >= 88
 
 
 def test_the_admin_lists_are_small_pages_in_two_columns():

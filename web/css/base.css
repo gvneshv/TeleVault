@@ -4622,3 +4622,108 @@ input[type="search"]:not(:placeholder-shown) ~ .search-clear {
     min-width: 0;
   }
 }
+
+/* ---- In-app alerts (js/lib/alerts.js) ----
+   Floating banners: top right on a computer, full width under the top edge on a phone.
+   They sit above everything but dialogs, so a "not saving" warning is seen from any tab.
+   The nav badge is the number of new deleted messages on the Chats item. */
+.alert-banners {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  z-index: 900;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(380px, calc(100vw - 24px));
+  pointer-events: none;
+}
+
+.alert-banners:empty {
+  display: none;
+}
+
+.alert-banner {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-left: 4px solid var(--color-seal);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-raised);
+  color: var(--color-ink);
+  font-size: 13.5px;
+  box-shadow: 0 4px 16px var(--color-shadow);
+}
+
+.alert-banner--warn {
+  border-left-color: var(--color-patina);
+}
+
+.alert-banner__text {
+  margin: 0;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.alert-banner__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.alert-banner__btn {
+  padding: 4px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-panel);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.alert-banner__btn:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.app-nav__link {
+  position: relative;
+}
+
+.nav-badge {
+  margin-left: auto;
+  min-width: 18px;
+  padding: 1px 6px;
+  border-radius: 9px;
+  background: var(--color-seal);
+  color: var(--color-bg);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+}
+
+/* Collapsed rail: no room beside the icon, so the number becomes a small dot-sized corner badge. */
+.app-shell[data-nav="collapsed"] .nav-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  margin-left: 0;
+  min-width: 16px;
+  padding: 0 4px;
+  font-size: 10px;
+  line-height: 14px;
+}
+
+@media (max-width: 640px) {
+  .alert-banners {
+    top: 8px;
+    right: 8px;
+    left: 8px;
+    width: auto;
+  }
+}
