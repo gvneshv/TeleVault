@@ -729,7 +729,7 @@ export const en = {
   "admin.storageDiskOver": "Disk full",
   "admin.storageOver": "Over the limit",
   "admin.storageLimitNote":
-    "The files limit is the same for every account (MEDIA_ACCOUNT_LIMIT_GB in the server's .env; change it and restart to apply). The server disk is the one holding the data folder; the database may live on another disk and is not counted in the bar. Sizes are read from the disk, so a half-finished download counts too.",
+    "The files limit is the same for every account. The server disk is the one holding the data folder. The database may live on another disk and is not counted in the bar. Sizes are read from the disk, so a half-finished download counts too.",
   "admin.storageLoadFailed": "Could not load the storage numbers.",
   "auth.invalidInput":
     "Some of the entered values aren't acceptable. Please check them and try again.",

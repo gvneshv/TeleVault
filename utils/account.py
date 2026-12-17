@@ -53,6 +53,7 @@ class AccountContext:
     archive_login: db.ArchiveLogin | None = field(default=None, repr=False)  # that archive's own Postgres role (secret password, hence repr=False);
                                                                              # None = the server's login (archive not secured yet)
     session_encrypted: str = field(default="", repr=False)  # the session as stored, to say WHICH session Telegram rejected (record_session_ended)
+    media_limit_bytes: int = 0  # this account's limit for stored files: its own (set by the admin) or the server default (MEDIA_ACCOUNT_LIMIT_GB)
 
 
 def load_account_context(user_id: int) -> AccountContext:
@@ -117,6 +118,7 @@ def load_account_context(user_id: int) -> AccountContext:
         archive_db_name=user["archive_db_ref"],
         archive_login=archive_login,
         session_encrypted=user["telegram_session_string"],
+        media_limit_bytes=control_db.queries.effective_media_limit_bytes(user, settings.media_account_limit_bytes),
     )
 
 

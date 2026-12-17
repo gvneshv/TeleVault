@@ -113,6 +113,11 @@ MEDIA_FILE_NAME_MAX_LENGTH = 200
 DISMISSED_LIST_LIMIT = 500
 GIVE_UP_MAX_IDS = 500
 
+# One account's own file-storage limit, set by the admin (PUT /api/admin/users/{id}/media-limit), in GB counted like MEDIA_ACCOUNT_LIMIT_GB (1024 cubed).
+# Whole numbers only, like the setting it overrides; the ceiling stops a typo from producing a value past BIGINT once multiplied into bytes.
+MEDIA_LIMIT_MIN_GB = 1
+MEDIA_LIMIT_MAX_GB = 100_000
+
 # --- Chat view (api/routes/chats.py) ----------------------------------------------------------------------------------
 
 # How many messages one window of a conversation may hold (GET /api/chats/{chat_id}/window).

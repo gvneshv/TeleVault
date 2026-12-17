@@ -860,6 +860,50 @@ def _forget_session_ended(conn: Connection) -> str:
     return ", telegram_session_ended_at = NULL" if _has_session_ended_column(conn) else ""
 
 
+def _has_media_limit_column(conn: Connection) -> bool:
+    """Whether the control database has users.media_limit_bytes (same "code updated before the migration ran" tolerance as _has_session_ended_column())."""
+    return conn.execute(
+        sql_text(
+            "SELECT 1 FROM information_schema.columns "
+            "WHERE table_schema = current_schema() AND table_name = 'users' AND column_name = 'media_limit_bytes'"
+        )
+    ).first() is not None
+
+
+def effective_media_limit_bytes(user: dict[str, Any], default: int) -> int:
+    """
+    The limit for this account's stored files: its own (set by the admin) or `default` (MEDIA_ACCOUNT_LIMIT_GB).
+    `.get`, so a users row from a control database that predates the column simply gets the default.
+    """
+    own = user.get("media_limit_bytes")
+    return int(own) if own else default
+
+
+def set_media_limit(conn: Connection, user_id: int, limit_bytes: int | None, actor_id: int) -> str:
+    """
+    Give an account its own file-storage limit, or (limit_bytes=None) put it back on the server default.
+
+    Returns "ok", "no_user", or "not_migrated" (the column is missing: run `alembic -c alembic_control.ini upgrade head`).
+    The change is recorded in auth_audit_log with the new value in the event name, because the log has no column for details and "who raised whose limit,
+    to what" is exactly what an admin will want to look up later.
+    It reaches a RUNNING archiver only when that archiver next starts (the worker reads its limit once, at start-up, like the .env limits).
+    """
+    if not _has_media_limit_column(conn):
+        conn.rollback()
+        return "not_migrated"
+    if conn.execute(sql_text("SELECT 1 FROM users WHERE id = :user_id"), {"user_id": user_id}).first() is None:
+        return "no_user"
+    try:
+        conn.execute(sql_text("UPDATE users SET media_limit_bytes = :limit WHERE id = :user_id"), {"limit": limit_bytes, "user_id": user_id})
+        event = "media_limit_reset_by_admin" if limit_bytes is None else f"media_limit_set_by_admin ({limit_bytes} bytes)"
+        _insert_audit_log(conn, event_type=event, user_id=user_id, actor_id=actor_id)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return "ok"
+
+
 def telegram_session_ended(user: dict[str, Any]) -> bool:
     """
     Whether this users row holds a session Telegram has rejected.

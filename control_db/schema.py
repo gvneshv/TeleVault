@@ -86,6 +86,9 @@ users = Table(
     # The session string is kept: this is a fact about it, not an unlink.
     # Cleared whenever the string is replaced or removed (control_db/queries.py).
     Column("telegram_session_ended_at", TIMESTAMP(timezone=True)),
+    # This account's own limit for stored files, in bytes (set by the admin).
+    # NULL = use the server default (MEDIA_ACCOUNT_LIMIT_GB).
+    Column("media_limit_bytes", BigInteger),
     Column("archive_db_ref", Text),
     # The archive database's OWN Postgres login (see db/provisioning.py): the role name,
     # and its password encrypted with utils/crypto.py's Fernet key like the telegram_* columns.
