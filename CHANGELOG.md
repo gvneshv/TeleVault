@@ -9,6 +9,19 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added - notes (the bell) (2026-12-18)
+
+- **What**: a bell in the nav lists one note per event, each opening the place it is about. The old "N new deleted messages" banner is replaced by these notes; the two banners for "the archiver is stopped" and "Telegram ended the session" stay.
+  - a deleted or edited message -> opens that chat at that message ("A message was deleted in Family": the chat and the action, never the words or the sender);
+  - a finished backfill ("Backfill finished: 42 messages saved", or stopped with an error; a cancelled run is not news) -> Settings -> Files ("Storage and queue");
+  - your storage almost full (from 90 % of the account's limit) or full (at the limit, or files already refused for lack of room) -> Settings -> Files;
+  - admin only: another account's storage almost full or full -> Admin; an account blocked by the failed-password login throttle (one note per account per hour, with the number of blocked attempts; no address or user agent) -> Admin.
+- **Unread** is per browser and account (localStorage `televault:notes:<user id>`: a floor time taken from the server's clock plus the ids already opened). Opening a note marks it read; "Mark all read" moves the floor. Opening Chats -> Deleted marks the deletion notes read. A first run on a new browser lists no events. The floor saved by the 2026-12-17 alerts (`televault:deleted-seen:<id>`) is picked up once.
+- **State notes come back only when the level changes**: "storage almost full" read once stays read until it becomes "full" (a different id). If it falls below 90 % and rises again it is not announced a second time.
+- **API**: `GET /api/alerts` gained `notes` (newest first) and `notes_omitted`, and the optional `notes_since`. Events are listed only with `notes_since`; storage notes are always evaluated. At most 15 deletions, 15 edits and 15 backfill runs are listed, the rest is counted in `notes_omitted` ("and N more not shown"). `deleted_since` / `deleted_count` still work (nothing uses them now). The admin's per-account storage numbers need a directory walk per account, so they are cached for 5 minutes in the process.
+- **Privacy**: notes name the person's own chat (for their own eyes) and, for an admin, a username. A future Web Push must not carry the chat name: a push service is a third party.
+- Cache v90. Tests: `tests/api/test_alerts_api.py` (notes, storage, admin notes), `tests/unit/test_alerts_js.py`.
+
 ### Added - in-app alerts (2026-12-17)
 
 - **What**: while TeleVault is open it now tells you three things without you having to look for them: how many messages were flagged as deleted since you last looked, that the archiver is stopped (so nothing is being saved), and that Telegram ended the linked session. They appear as floating banners (top right on a computer, full width on a phone), as a number on the Chats tab, as a prefix in the page title (`(3) TeleVault`) and, in an installed PWA on a browser that supports the Badging API, as the app-icon badge. "Show" opens Chats -> Deleted and clears everything.
