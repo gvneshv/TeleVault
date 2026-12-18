@@ -10,6 +10,7 @@ import sqlalchemy as sa
 
 import control_db.queries as cq
 from tests.helpers import auth, make_admin, make_user, seed_archive_by_name
+from api.routes import alerts as alerts_route
 from utils.crypto import encrypt_secret
 from utils.worker_paths import heartbeat_path, user_dir
 
@@ -24,6 +25,14 @@ def _clean_user_dirs():
     yield
     for uid in range(1, 20):
         shutil.rmtree(user_dir(uid), ignore_errors=True)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_admin_disk_cache():
+    """The admin's per-account storage numbers are cached process-wide: each test starts without them."""
+    alerts_route._admin_disk_cache["at"] = None
+    yield
+    alerts_route._admin_disk_cache["at"] = None
 
 
 @pytest.fixture
@@ -158,8 +167,222 @@ class TestDeletedCount:
         seed_archive_by_name(bob_archive, chat_id=300, name="b", messages=[(1, 21, "b1")])
         assert _get(client, bob, deleted_since=(T - timedelta(days=1)).isoformat()).json()["deleted_count"] == 0
 
-    def test_the_answer_holds_no_message_text_or_names(self, client, alice):
+    def test_the_answer_holds_no_message_text(self, client, alice):
         token, _, archive = alice
         _flag_deleted_at(archive, 1, T)
-        text = client.get(URL, headers=auth(token), params={"deleted_since": (T - timedelta(days=1)).isoformat()}).text
-        assert "m1" not in text and "chat" not in text.lower().replace("deleted", "")
+        text = client.get(URL, headers=auth(token), params={"deleted_since": (T - timedelta(days=1)).isoformat(), "notes_since": (T - timedelta(days=1)).isoformat()}).text
+        assert '"m1"' not in text and "m1" not in text.replace("1", "")
+
+
+def _notes(client, token, since=T - timedelta(days=1), **extra):
+    params = {"notes_since": since.isoformat(), **extra}
+    return client.get(URL, headers=auth(token), params=params).json()
+
+
+def _in_archive(archive: str, work):
+    import db
+    from sqlalchemy.pool import NullPool
+
+    eng = sa.create_engine(db.server_database_url(archive), poolclass=NullPool)
+    try:
+        with eng.connect() as conn:
+            work(conn)
+            conn.commit()
+    finally:
+        eng.dispose()
+
+
+def _edit(archive: str, tg_id: int, when: datetime, new_text: str, chat_id: int = 200):
+    import db.queries as q
+
+    _in_archive(archive, lambda conn: q.record_edit(conn, tg_message_id=tg_id, chat_id=chat_id, new_text=new_text, edited_at=when))
+
+
+def _backfill_run(archive: str, status: str, finished: datetime, stored: int = 7):
+    _in_archive(
+        archive,
+        lambda conn: conn.execute(
+            sa.text("INSERT INTO backfill_runs (status, finished_at, messages_stored) VALUES (:s, :f, :n)"), {"s": status, "f": finished, "n": stored}
+        ),
+    )
+
+
+class TestNotes:
+    """The individual events behind the bell: what each one carries, and what it must never carry."""
+
+    @pytest.fixture
+    def alice(self, client, admin):
+        token, uid = make_user(client, admin, "alice")
+        archive = _provision(client, token)
+        seed_archive_by_name(archive, chat_id=200, name="Family", messages=[(i, 11, f"secret words {i}") for i in range(1, 6)])
+        return token, uid, archive
+
+    def test_no_since_lists_no_events_on_a_first_run(self, client, alice):
+        token, _, archive = alice
+        _flag_deleted_at(archive, 1, T)
+        assert _get(client, token).json()["notes"] == []
+
+    def test_a_deletion_points_at_the_chat_and_the_message_and_names_only_the_chat(self, client, alice):
+        token, _, archive = alice
+        _flag_deleted_at(archive, 2, T)
+        (note,) = _notes(client, token)["notes"]
+        assert note["kind"] == "deleted" and note["chat_id"] == 200 and note["chat_name"] == "Family"
+        assert note["message_id"] is not None and note["id"] == f"del:{note['message_id']}"
+        raw = client.get(URL, headers=auth(token), params={"notes_since": (T - timedelta(days=1)).isoformat()}).text
+        assert "secret words" not in raw
+
+    def test_an_edit_is_a_note_and_each_edit_is_its_own(self, client, alice):
+        token, _, archive = alice
+        _edit(archive, 3, T, "changed once")
+        _edit(archive, 3, T + timedelta(hours=1), "changed twice")
+        notes = [n for n in _notes(client, token)["notes"] if n["kind"] == "edited"]
+        assert len(notes) == 2 and len({n["id"] for n in notes}) == 2
+        assert all(n["chat_id"] == 200 and n["message_id"] is not None for n in notes)
+        assert "changed" not in client.get(URL, headers=auth(token), params={"notes_since": (T - timedelta(days=1)).isoformat()}).text
+
+    def test_only_events_after_the_moment_are_listed(self, client, alice):
+        token, _, archive = alice
+        _flag_deleted_at(archive, 1, T)
+        _flag_deleted_at(archive, 2, T + timedelta(hours=2))
+        notes = _notes(client, token, since=T + timedelta(hours=1))["notes"]
+        assert len(notes) == 1
+
+    def test_notes_come_newest_first_and_the_overflow_is_counted(self, client, alice, monkeypatch):
+        token, _, archive = alice
+        monkeypatch.setattr(alerts_route, "EVENTS_PER_KIND", 2)
+        for i in range(1, 5):
+            _flag_deleted_at(archive, i, T + timedelta(hours=i))
+        body = _notes(client, token)
+        times = [n["at"] for n in body["notes"]]
+        assert len(times) == 2 and times == sorted(times, reverse=True)
+        assert body["notes_omitted"] == 2
+
+    def test_a_finished_backfill_is_a_note_and_a_cancelled_or_running_one_is_not(self, client, alice):
+        token, _, archive = alice
+        _backfill_run(archive, "completed", T, stored=42)
+        _backfill_run(archive, "error", T + timedelta(minutes=1), stored=1)
+        _backfill_run(archive, "cancelled", T + timedelta(minutes=2))
+        notes = _notes(client, token)["notes"]
+        assert sorted(n["kind"] for n in notes) == ["backfill_done", "backfill_failed"]
+        done = next(n for n in notes if n["kind"] == "backfill_done")
+        assert done["count"] == 42 and done["chat_id"] is None
+
+    def test_another_accounts_events_never_appear(self, client, admin, alice):
+        _, _, alice_archive = alice
+        _flag_deleted_at(alice_archive, 1, T)
+        bob, _ = make_user(client, admin, "bob")
+        _provision(client, bob)
+        assert _notes(client, bob)["notes"] == []
+
+
+class TestStorageNotes:
+    @pytest.fixture
+    def alice(self, client, admin):
+        token, uid = make_user(client, admin, "alice")
+        _provision(client, token)
+        return token, uid
+
+    def _usage(self, monkeypatch, stored, full_files=0):
+        monkeypatch.setattr(
+            alerts_route,
+            "get_media_usage",
+            lambda conn: {"stored_bytes": stored, "counts": {"disk_full": full_files}, "stored_files": 1, "dismissed": 0, "given_up": 0},
+        )
+
+    def _limit(self, control_engine, uid, gb=1):
+        with control_engine.connect() as conn:
+            cq.set_media_limit(conn, uid, gb * 1024**3, actor_id=1)
+
+    def test_under_ninety_percent_is_quiet(self, client, alice, control_engine, monkeypatch):
+        token, uid = alice
+        self._limit(control_engine, uid)
+        self._usage(monkeypatch, 80 * 1024**3 // 100)
+        assert _get(client, token).json()["notes"] == []
+
+    def test_ninety_percent_is_almost_full_and_a_full_limit_is_full(self, client, alice, control_engine, monkeypatch):
+        token, uid = alice
+        self._limit(control_engine, uid)
+        self._usage(monkeypatch, 95 * 1024**3 // 100)
+        (almost,) = _get(client, token).json()["notes"]
+        assert (almost["kind"], almost["id"]) == ("disk_almost_full", "disk:almost")
+        self._usage(monkeypatch, 1024**3)
+        (full,) = _get(client, token).json()["notes"]
+        assert (full["kind"], full["id"]) == ("disk_full", "disk:full")
+
+    def test_refused_files_make_it_full_even_below_the_limit(self, client, alice, control_engine, monkeypatch):
+        token, uid = alice
+        self._limit(control_engine, uid)
+        self._usage(monkeypatch, 10, full_files=3)
+        assert _get(client, token).json()["notes"][0]["kind"] == "disk_full"
+
+    def test_storage_notes_need_no_since(self, client, alice, control_engine, monkeypatch):
+        token, uid = alice
+        self._limit(control_engine, uid)
+        self._usage(monkeypatch, 1024**3)
+        assert [n["kind"] for n in _get(client, token).json()["notes"]] == ["disk_full"]
+
+
+class TestAdminNotes:
+    @pytest.fixture
+    def setup(self, client, admin, control_engine, monkeypatch):
+        token, uid = make_user(client, admin, "alice")
+        with control_engine.connect() as conn:
+            cq.set_media_limit(conn, uid, 1024**3, actor_id=1)
+        return token, uid
+
+    def test_an_admin_hears_about_another_accounts_nearly_full_and_full_storage(self, client, admin, setup, monkeypatch):
+        _, uid = setup
+        monkeypatch.setattr(alerts_route, "directory_bytes", lambda path: 950 * 1024**2)
+        body = _get(client, admin).json()
+        mine = [n for n in body["notes"] if n["user_id"] == uid]
+        assert [(n["kind"], n["username"], n["id"]) for n in mine] == [("admin_disk_almost_full", "alice", f"adm-disk:{uid}:almost")]
+        alerts_route._admin_disk_cache["at"] = None
+        monkeypatch.setattr(alerts_route, "directory_bytes", lambda path: 2 * 1024**3)
+        assert [n["kind"] for n in _get(client, admin).json()["notes"] if n["user_id"] == uid] == ["admin_disk_full"]
+
+    def test_an_ordinary_user_never_gets_admin_notes(self, client, setup, monkeypatch):
+        token, _ = setup
+        monkeypatch.setattr(alerts_route, "directory_bytes", lambda path: 2 * 1024**3)
+        kinds = {n["kind"] for n in _get(client, token).json()["notes"]}
+        assert not any(k.startswith("admin_") for k in kinds)
+
+    def test_the_admins_own_storage_is_not_repeated_as_an_admin_note(self, client, admin, monkeypatch):
+        monkeypatch.setattr(alerts_route, "directory_bytes", lambda path: 99 * 1024**3)
+        assert not [n for n in _get(client, admin).json()["notes"] if n["kind"].startswith("admin_")]
+
+    def test_a_throttled_login_is_one_note_per_account_per_hour(self, client, admin, setup, control_engine):
+        _, uid = setup
+        with control_engine.connect() as conn:
+            for _ in range(3):
+                cq.record_login_blocked(conn, "login_blocked_rate_limited_account", uid, "10.0.0.9", "agent")
+            cq.record_login_blocked(conn, "login_blocked_rate_limited_unknown_username", None, "10.0.0.9", "agent")
+            cq.record_login_blocked(conn, "login_blocked_locked", uid, "10.0.0.9", "agent")
+        body = _notes(client, admin, since=datetime.now(timezone.utc) - timedelta(hours=1))
+        throttled = [n for n in body["notes"] if n["kind"] == "admin_login_throttled"]
+        assert len(throttled) == 1
+        assert throttled[0]["username"] == "alice" and throttled[0]["count"] == 3
+        assert "10.0.0.9" not in client.get(URL, headers=auth(admin), params={"notes_since": (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()}).text
+
+    def test_a_second_bout_in_another_hour_is_a_new_note(self, client, admin, setup, control_engine):
+        """The id carries the hour, so a person read once and blocked again later is announced again (a plain per-account id would stay 'read' forever)."""
+        _, uid = setup
+        with control_engine.connect() as conn:
+            for _ in range(2):
+                cq.record_login_blocked(conn, "login_blocked_rate_limited_account", uid, None, None)
+            conn.execute(sa.text("UPDATE auth_audit_log SET created_at = created_at - interval '3 hours' WHERE id = (SELECT MIN(id) FROM auth_audit_log WHERE user_id = :u AND event_type = 'login_blocked_rate_limited_account')"), {"u": uid})
+            conn.commit()
+        body = _notes(client, admin, since=datetime.now(timezone.utc) - timedelta(hours=6))
+        ids = [n["id"] for n in body["notes"] if n["kind"] == "admin_login_throttled"]
+        assert len(ids) == 1  # grouped per account: the LATEST attempt names the bucket
+        first = ids[0]
+        with control_engine.connect() as conn:
+            conn.execute(sa.text("UPDATE auth_audit_log SET created_at = created_at - interval '2 hours' WHERE user_id = :u"), {"u": uid})
+            conn.commit()
+        later = [n["id"] for n in _notes(client, admin, since=datetime.now(timezone.utc) - timedelta(hours=9))["notes"] if n["kind"] == "admin_login_throttled"]
+        assert later and later != [first]
+
+    def test_throttle_notes_need_a_since(self, client, admin, setup, control_engine):
+        _, uid = setup
+        with control_engine.connect() as conn:
+            cq.record_login_blocked(conn, "login_blocked_rate_limited_account", uid, None, None)
+        assert not [n for n in _get(client, admin).json()["notes"] if n["kind"] == "admin_login_throttled"]

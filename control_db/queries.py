@@ -1067,3 +1067,28 @@ def _insert_audit_log(
         ),
         {"user_id": user_id, "event_type": event_type, "actor_id": actor_id, "ip_address": ip_address, "user_agent": user_agent},
     )
+
+
+def list_login_throttled_since(conn: Connection, since: Any) -> list[dict[str, Any]]:
+    """
+    Accounts whose login was temporarily blocked by the failed-password throttle after `since`: one row per account,
+    with the time of its latest blocked attempt and how many there were.
+    For the admin's notes only.
+
+    Only attempts against a REAL account count (user_id is set); guesses at unknown usernames are not about anybody and stay in the audit log.
+    The address and user agent are not returned: the note says who, not from where.
+    """
+    rows = conn.execute(
+        sql_text(
+            """
+            SELECT l.user_id, u.username, MAX(l.created_at) AS at, COUNT(*) AS attempts
+            FROM auth_audit_log l
+            JOIN users u ON u.id = l.user_id
+            WHERE l.event_type = 'login_blocked_rate_limited_account' AND l.created_at > :since
+            GROUP BY l.user_id, u.username
+            ORDER BY MAX(l.created_at) DESC
+            """
+        ),
+        {"since": since},
+    ).mappings().all()
+    return [dict(r) for r in rows]

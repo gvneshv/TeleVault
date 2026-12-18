@@ -1359,3 +1359,68 @@ def get_media_file_record(conn: Connection, message_id: int) -> dict[str, Any] |
     ).mappings().first()
     conn.rollback()
     return dict(row) if row else None
+
+
+# ---------------------------------------------------------------------------
+# Notes (GET /api/alerts): what happened since the person last looked
+# ---------------------------------------------------------------------------
+# Each returns the NEWEST `limit` events after `since` plus the total, so the page can say "and 14 more" instead of growing without bound.
+# A row carries ids and the chat's name only: never the message's words or the sender (a note is a pointer, the chat view is where the content is).
+
+
+def list_deleted_notes(conn: Connection, since: datetime, limit: int) -> tuple[list[dict[str, Any]], int]:
+    """Messages flagged as deleted after `since`, newest first: (events, total).
+    `message_id` is the archive's own id (what the chat route carries)."""
+    rows = conn.execute(
+        sql_text(
+            """
+            SELECT m.id AS message_id, m.chat_id, c.name AS chat_name, m.deleted_at AS at
+            FROM messages m
+            LEFT JOIN chats c ON c.chat_id = m.chat_id
+            WHERE m.is_deleted AND m.deleted_at > :since
+            ORDER BY m.deleted_at DESC, m.id DESC
+            LIMIT :limit
+            """
+        ),
+        {"since": since, "limit": limit},
+    ).mappings().all()
+    total = count_deleted_since(conn, since)[0]
+    return [dict(r) for r in rows], total
+
+
+def list_edit_notes(conn: Connection, since: datetime, limit: int) -> tuple[list[dict[str, Any]], int]:
+    """Edits recorded after `since`, newest first: (events, total).
+    One row per edit, so a message edited twice gives two notes (`edit_id` tells them apart)."""
+    rows = conn.execute(
+        sql_text(
+            """
+            SELECT e.id AS edit_id, m.id AS message_id, m.chat_id, c.name AS chat_name, e.edited_at AS at
+            FROM message_edits e
+            JOIN messages m ON m.id = e.message_id
+            LEFT JOIN chats c ON c.chat_id = m.chat_id
+            WHERE e.edited_at > :since
+            ORDER BY e.edited_at DESC, e.id DESC
+            LIMIT :limit
+            """
+        ),
+        {"since": since, "limit": limit},
+    ).mappings().all()
+    total = int(conn.execute(sql_text("SELECT COUNT(*) FROM message_edits WHERE edited_at > :since"), {"since": since}).scalar() or 0)
+    return [dict(r) for r in rows], total
+
+
+def list_backfill_finished(conn: Connection, since: datetime, limit: int) -> list[dict[str, Any]]:
+    """Backfill runs that ended after `since`, newest first, with how they ended ('completed' or 'error'; a run the person cancelled is not news)."""
+    rows = conn.execute(
+        sql_text(
+            """
+            SELECT id AS run_id, status, messages_stored, finished_at AS at
+            FROM backfill_runs
+            WHERE finished_at > :since AND status IN ('completed', 'error')
+            ORDER BY finished_at DESC, id DESC
+            LIMIT :limit
+            """
+        ),
+        {"since": since, "limit": limit},
+    ).mappings().all()
+    return [dict(r) for r in rows]

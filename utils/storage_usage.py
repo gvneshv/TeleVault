@@ -18,6 +18,22 @@ import shutil
 from pathlib import Path
 
 
+# From this share of an account's limit on, the person is told the storage is almost full; at 100 % it is full (files are refused from then on).
+ALMOST_FULL_PERCENT = 90
+
+
+def storage_level(used_bytes: int, limit_bytes: int) -> str | None:
+    """'full' at or above the limit, 'almost' from ALMOST_FULL_PERCENT of it, else None.
+    A limit of 0 or less means "no limit known": None."""
+    if limit_bytes <= 0:
+        return None
+    if used_bytes >= limit_bytes:
+        return "full"
+    if used_bytes * 100 >= limit_bytes * ALMOST_FULL_PERCENT:
+        return "almost"
+    return None
+
+
 def directory_bytes(path: Path) -> int:
     """
     Total size of every regular file under `path`, in bytes. 0 when the folder does not exist (an account that never downloaded a file).

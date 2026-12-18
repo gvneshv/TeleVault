@@ -6,7 +6,7 @@ Import from here rather than from individual submodules so callers are insulated
     from api.schemas import MessageOut, ChatSummary, StatsOut
 """
 
-from .alerts import AlertsOut
+from .alerts import AlertsOut, NoteOut
 from .chat import BackfillChatOut, BackfillChatsOut, ChatOut, ChatSummary, ChatOption, ChatPurgedOut, UnreadDismissIn
 from .message import SenderOut, EditOut, DeletionOut, MessageOut, MessageDetail, ChatWindowOut
 from .stats import ChatStatRow, StatsOut
@@ -56,7 +56,6 @@ from .sender import (
     SenderNameVersion,
     SenderDetailOut,
 )
-from .alerts import AlertsOut
 from .admin import (
     AdminUserOut,
     AdminUserListOut,
@@ -98,6 +97,7 @@ __all__ = [
     # common
     "PaginatedResponse",
     "AlertsOut",
+    "NoteOut",
     "HealthOut",
     # auth
     "RegisterIn",
