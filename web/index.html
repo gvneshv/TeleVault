@@ -79,6 +79,10 @@
           <span class="archiver-toggle__label"></span>
         </button>
         <div class="app-nav__controls-row">
+          <!-- The notes bell (js/lib/alerts.js): the number is the unread notes; the list opens as a pop-up beside the rail (a sheet under the top bar on a phone). -->
+          <button id="notes-toggle" type="button" class="notes-toggle" aria-haspopup="dialog" aria-expanded="false" data-i18n-aria-label="notes.title" data-i18n-title="notes.title" aria-label="Notes">
+            <span class="nav-icon" data-icon="bell"></span>
+          </button>
           <!-- Both icons are always in the DOM; CSS shows the one for the current theme from <html data-theme> (set by theme.js before first paint),
                so no script has to swap an icon. The button shows the CURRENT theme (sun = light, moon = dark). -->
           <button id="theme-toggle" type="button" data-i18n-aria-label="theme.toggleLabel" data-i18n-title="theme.toggleLabel" aria-label="Toggle theme">

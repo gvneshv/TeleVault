@@ -154,9 +154,10 @@
  * The new js/lib/admin-storage.js is NOT in SHELL_FILES: like js/views/admin.js it is only loaded (dynamic import) for the admin account.
  * v88 (admin layout + limit editor): changed css/base.css and i18n/{en,uk}.js (admin.js and admin-storage.js are lazy, not precached).
  * v89 (in-app alerts): ADDED js/lib/alerts.js (in SHELL_FILES); changed js/app.js, css/base.css and i18n/{en,uk}.js.
+ * v90 (notes): changed index.html (the bell), js/lib/alerts.js (notes list), js/lib/icons.js (bell), css/base.css and i18n/{en,uk}.js.
  */
 
-const CACHE_NAME = "televault-shell-v89";
+const CACHE_NAME = "televault-shell-v90";
 const SHELL_FILES = [
   "/",
   "/index.html",
