@@ -110,8 +110,12 @@ class TestDecisions:
         for kind in ("deleted", "edited"):
             assert out["target"][kind] == {"to": "chat", "hash": "#/chats/-1001/m/77"}
 
-    def test_backfill_and_own_storage_lead_to_settings_files(self, out):
-        for kind in ("backfill_done", "backfill_failed", "disk_almost_full", "disk_full"):
+    def test_backfill_leads_to_the_backfill_tab(self, out):
+        for kind in ("backfill_done", "backfill_failed"):
+            assert out["target"][kind] == {"to": "backfill"}
+
+    def test_own_storage_leads_to_settings_files(self, out):
+        for kind in ("disk_almost_full", "disk_full"):
             assert out["target"][kind] == {"to": "settings-files"}
 
     def test_other_accounts_storage_and_throttles_lead_to_admin(self, out):

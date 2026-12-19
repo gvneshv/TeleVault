@@ -6,7 +6,8 @@
  *     (a deletion or edit, a finished backfill, storage almost full or full and, for an admin, another account's storage or a blocked login).
  *     Each note opens the place it is about: the exact message, Settings -> Files, or Admin;
  *   - floating banners for the two STATES that mean "nothing is being saved": the archiver is stopped, Telegram ended the session;
- *   - a number on the bell, the page title ("(3) TeleVault") and, in an installed PWA, the app-icon badge (Badging API where the browser has it).
+ *   - a number on the bell, the page title ("(3) TeleVault"), a scarlet dot on the tab's icon (drawn over the favicon on a canvas) and,
+ *     in an installed PWA, the app-icon badge (Badging API where the browser has it).
  *
  * What a note says: only WHAT happened and WHERE ("A message was deleted in Family"). Never the words of a message, never the sender.
  *
@@ -99,7 +100,7 @@ function noteText(note) {
 
 /**
  * Where a note leads.
- * @returns {{to: "chat", hash: string} | {to: "settings-files"} | {to: "admin"}}
+ * @returns {{to: "chat", hash: string} | {to: "backfill"} | {to: "settings-files"} | {to: "admin"}}
  */
 function noteTarget(note) {
   switch (note.kind) {
@@ -113,8 +114,11 @@ function noteTarget(note) {
     case "admin_disk_full":
     case "admin_login_throttled":
       return { to: "admin" };
+    case "backfill_done":
+    case "backfill_failed":
+      return { to: "backfill" };
     default:
-      // Backfill and the person's own storage: Settings -> Files ("Storage and queue").
+      // The person's own storage: Settings -> Files ("Storage and queue").
       return { to: "settings-files" };
   }
 }
@@ -351,6 +355,50 @@ function renderAppBadge(count) {
   }
 }
 
+// The tab icon with a scarlet dot, drawn once per page load and cached; the original href is put back when nothing is unread.
+const favicon = { link: null, original: null, withDot: null };
+
+function paintFavicon(count) {
+  const link = (favicon.link ??= document.querySelector('link[rel="icon"]'));
+  if (!link) return;
+  favicon.original ??= link.getAttribute("href");
+  if (count <= 0) {
+    if (link.getAttribute("href") !== favicon.original) {
+      link.setAttribute("href", favicon.original);
+      link.removeAttribute("type");
+    }
+    return;
+  }
+  const apply = () => {
+    link.setAttribute("href", favicon.withDot);
+    link.setAttribute("type", "image/png");
+  };
+  if (favicon.withDot) return apply();
+  const img = new Image();
+  const draw = (hasImage) => {
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 64;
+      const ctx = canvas.getContext("2d");
+      if (hasImage) ctx.drawImage(img, 0, 0, 64, 64);
+      ctx.beginPath();
+      ctx.arc(47, 17, 15, 0, Math.PI * 2);
+      ctx.fillStyle = "#e5322d";
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = "#ffffff";
+      ctx.stroke();
+      favicon.withDot = canvas.toDataURL("image/png");
+      apply();
+    } catch {
+      // A browser that will not read the icon back (or has no canvas): the title prefix still says it.
+    }
+  };
+  img.onload = () => draw(true);
+  img.onerror = () => draw(false);
+  img.src = favicon.original;
+}
+
 function render() {
   const banners = decideBanners(state.alerts, { hideStopped: hideStopped() });
   ensureContainer().innerHTML = banners.map(bannerHtml).join("");
@@ -364,6 +412,7 @@ function render() {
   renderBell(unread.length);
   document.title = titleWithCount(state.baseTitle, unread.length);
   renderAppBadge(unread.length);
+  paintFavicon(unread.length);
 }
 
 async function poll() {
@@ -420,6 +469,8 @@ function openNote(note) {
     if (location.hash !== target.hash) location.hash = target.hash;
   } else if (target.to === "admin") {
     document.getElementById("admin-nav-link")?.click();
+  } else if (target.to === "backfill") {
+    goToTab("backfill");
   } else {
     goToTab("settings");
     whenPresent('.settings-tile[data-sheet="files"]', (tile) => tile.click());
