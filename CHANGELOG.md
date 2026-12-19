@@ -9,6 +9,14 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed - the notes bell and alert banners never polled (2026-12-19)
+
+- **Cause**: `getCurrentUserId()` (`web/js/lib/auth.js`) read a `user_id` claim, but the server's access token carries the id as the standard `sub` claim (a string). In a real browser it therefore always answered `null`, and the alerts code (2026-12-17 banners and the 2026-12-18 notes) skipped every poll because it needs the id for its per-account storage key. Hand-written test tokens had a `user_id` claim, so every mocked browser check passed. Side effect found on the way: Admin's "this row is you" marker used the same helper and never matched.
+- **Fix**: read `sub` first. `tests/unit/test_auth_claims_js.py` builds the token with the server's own `create_access_token`, so the test cannot drift from the real shape again. A real-browser run against the real app (login form, real API, events written through the real query functions) now shows the deleted, edited and finished-backfill notes, the tab-icon dot and the click-through.
+- **Changed**: a finished-backfill note opens the **Backfill** tab (it opened Settings -> Files; the storage notes still do).
+- **Added**: a scarlet dot on the browser tab's icon while there are unread notes (drawn over `/favicon.ico` on a canvas; the original icon returns when everything is read), next to the existing `(N)` title prefix. A browser that will not read the icon back keeps just the title prefix.
+- Cache v91.
+
 ### Added - notes (the bell) (2026-12-18)
 
 - **What**: a bell in the nav lists one note per event, each opening the place it is about. The old "N new deleted messages" banner is replaced by these notes; the two banners for "the archiver is stopped" and "Telegram ended the session" stay.
