@@ -100,7 +100,11 @@ function isAdmin() {
  */
 function getCurrentUserId() {
   const claims = decodeAccessTokenClaims();
-  return claims && typeof claims.user_id === "number" ? claims.user_id : null;
+  if (!claims) return null;
+  // The server's access token carries the id as the standard `sub` claim, a STRING (utils/security.py create_access_token).
+  // This once read a non-existent `user_id` claim and so always answered null in production (hidden by test tokens that had one): keep `sub` first.
+  const id = Number(claims.sub ?? claims.user_id);
+  return Number.isInteger(id) && id > 0 ? id : null;
 }
 
 /**
