@@ -67,7 +67,7 @@ class EditFileOut(BaseModel):
     """
 
     kind: Literal["photo", "video", "voice", "audio", "document"]
-    status: Literal["pending", "stored", "too_large", "disk_full", "unavailable", "failed", "skipped"]
+    status: Literal["pending", "stored", "too_large", "disk_full", "unavailable", "failed", "skipped", "removed"]
     size_bytes: int | None = None
     name: str | None = None
     history_id: int | None = None
@@ -165,7 +165,7 @@ class MessageOut(BaseModel):
         None,
         description="Kind of file the message carries, None for plain text. A media-only message has `text` None and this set.",
     )
-    media_status: Literal["pending", "stored", "too_large", "disk_full", "unavailable", "failed", "skipped"] | None = Field(
+    media_status: Literal["pending", "stored", "too_large", "disk_full", "unavailable", "failed", "skipped", "removed"] | None = Field(
         None,
         description="Download state of that file. Only 'stored' can be fetched (GET /api/media/file/{id}); the others explain why not.",
     )

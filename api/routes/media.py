@@ -246,7 +246,7 @@ class MediaUsageOut(BaseModel):
     # The per-account ceiling (MEDIA_ACCOUNT_LIMIT_GB) and the per-file one (MEDIA_MAX_FILE_MB), so the page can draw the bar and explain "too large".
     limit_bytes: int
     max_file_bytes: int
-    # Every status, zero when none: pending, stored, too_large, disk_full, unavailable, failed, skipped.
+    # Every status, zero when none: pending, stored, too_large, disk_full, unavailable, failed, skipped, removed.
     counts: dict[str, int]
     # Refused/failed files the owner dismissed: not in `counts`, so the page does not report them as a problem.
     # "Try again" still queues them.

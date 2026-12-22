@@ -536,7 +536,7 @@ def _media_kind_column(conn: Connection) -> str:
 
 
 def _media_status_column(conn: Connection) -> str:
-    """Like _media_kind_column(), for the file's download state (pending, stored, too_large, disk_full, unavailable, failed, skipped)."""
+    """Like _media_kind_column(), for the file's download state (pending, stored, too_large, disk_full, unavailable, failed, skipped, removed)."""
     if not _message_media_ready(conn):
         return "CAST(NULL AS TEXT)"
     return "(SELECT mm.status FROM message_media mm WHERE mm.message_id = m.id)"
@@ -1272,7 +1272,7 @@ def get_media_usage(conn: Connection) -> dict[str, Any]:
     Zeros on an archive without media records.
     One grouped scan of message_media (an index-free table far smaller than messages).
     """
-    statuses = ("pending", "stored", "too_large", "disk_full", "unavailable", "failed", "skipped")
+    statuses = ("pending", "stored", "too_large", "disk_full", "unavailable", "failed", "skipped", "removed")
     counts = {status: 0 for status in statuses}
     stored_bytes = 0
     dismissed = 0

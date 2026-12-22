@@ -181,7 +181,7 @@ class TestUsage:
         assert body["stored_files"] == 2
         assert body["stored_bytes"] >= 1000
         assert body["counts"]["stored"] == 2
-        assert set(body["counts"]) == {"pending", "stored", "too_large", "disk_full", "unavailable", "failed", "skipped"}
+        assert set(body["counts"]) == {"pending", "stored", "too_large", "disk_full", "unavailable", "failed", "skipped", "removed"}
         assert body["limit_bytes"] > 0 and body["max_file_bytes"] > 0
 
     def test_each_account_sees_only_its_own_files(self, client, world):  # noqa: F811

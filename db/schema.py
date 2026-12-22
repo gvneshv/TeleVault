@@ -245,6 +245,8 @@ messages = Table(
 #   disk_full   - the account's disk limit was reached, not downloaded;
 #   unavailable - Telegram no longer had it by the time we asked (deleted before the download, expired);
 #   failed      - the download failed for another reason (it may be retried).
+#   removed     - the file WAS stored and the administrator deleted it to free disk (Admin -> Remove files); the message and this record stay.
+#                 Deliberately not 'skipped': nothing re-queues it (switching a type on, "Try again"), so a wiped file never comes back by accident.
 # size_bytes is the size Telegram declared (known before downloading, which is what lets the size cap cost no traffic);
 # file_path is relative to the data directory, set only when status is 'stored'.
 # ON DELETE CASCADE: deleting a message removes its row, but the FILE on disk must be removed by the caller (the row is read first for its path) -
@@ -275,7 +277,7 @@ message_media = Table(
     CheckConstraint("kind IN ('photo', 'video', 'voice', 'audio', 'document')", name="ck_message_media_kind"),
     CheckConstraint("file_name IS NULL OR char_length(file_name) BETWEEN 1 AND 255", name="ck_message_media_file_name"),
     CheckConstraint(
-        "status IN ('pending', 'stored', 'too_large', 'disk_full', 'unavailable', 'failed', 'skipped')",
+        "status IN ('pending', 'stored', 'too_large', 'disk_full', 'unavailable', 'failed', 'skipped', 'removed')",
         name="ck_message_media_status",
     ),
     CheckConstraint("size_bytes IS NULL OR size_bytes >= 0", name="ck_message_media_size"),
@@ -333,7 +335,7 @@ message_media_history = Table(
     Column("created_at", TIMESTAMP(timezone=True), server_default=func.now()),
     CheckConstraint("kind IN ('photo', 'video', 'voice', 'audio', 'document')", name="ck_message_media_history_kind"),
     CheckConstraint(
-        "status IN ('pending', 'stored', 'too_large', 'disk_full', 'unavailable', 'failed', 'skipped')",
+        "status IN ('pending', 'stored', 'too_large', 'disk_full', 'unavailable', 'failed', 'skipped', 'removed')",
         name="ck_message_media_history_status",
     ),
     CheckConstraint("size_bytes IS NULL OR size_bytes >= 0", name="ck_message_media_history_size"),
