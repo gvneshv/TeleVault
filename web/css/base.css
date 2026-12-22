@@ -3412,6 +3412,26 @@ mark.legal-placeholder {
   color: var(--color-ink-muted);
 }
 
+/* The "N unsaved media" reminder in the header (see unsavedHtml in views/chat-view.js).
+ *m The tooltip is what the dotted underline hints at. */
+.cv-head__unsaved {
+  color: var(--color-ink);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: help;
+}
+
+/* The same curve Settings -> Files shows while files are saved, shrunk to sit in a line of text. */
+.cv-head__saving {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.cv-head__saving .curve-loader {
+  width: 18px;
+  height: 18px;
+}
+
 .cv-head__actions {
   display: flex;
   align-items: center;
@@ -4585,7 +4605,10 @@ input[type="search"]:not(:placeholder-shown) ~ .search-clear {
 }
 
 /* Admin -> Storage: the per-account limit control. */
-.admin-storage-row__change {
+.admin-storage-row__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-top: 8px;
 }
 

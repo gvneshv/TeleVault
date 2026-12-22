@@ -26,9 +26,9 @@ globalThis.document = { addEventListener() {}, dispatchEvent() {}, documentEleme
 const { renderStorageBody, usageLevel, percentOf } = await import("%(web)s/lib/admin-storage.js");
 const GIB = 1024 ** 3;
 const users = [
-  { id: 2, username: "over<b>", is_locked: false, files_bytes: 11e9, database_bytes: 50e6, limit_bytes: 10 * GIB, limit_is_custom: false, files_percent: 110 },
-  { id: 3, username: "near", is_locked: true, files_bytes: 8.5e9, database_bytes: null, limit_bytes: 10 * GIB, limit_is_custom: true, files_percent: 85 },
-  { id: 4, username: "fine", is_locked: false, files_bytes: 1e9, database_bytes: 1e6, limit_bytes: 10 * GIB, limit_is_custom: false, files_percent: 10 },
+  { id: 2, username: "over<b>", is_locked: false, has_archive: true, files_bytes: 11e9, database_bytes: 50e6, limit_bytes: 10 * GIB, limit_is_custom: false, files_percent: 110 },
+  { id: 3, username: "near", is_locked: true, has_archive: false, files_bytes: 8.5e9, database_bytes: null, limit_bytes: 10 * GIB, limit_is_custom: true, files_percent: 85 },
+  { id: 4, username: "fine", is_locked: false, has_archive: true, files_bytes: 1e9, database_bytes: 1e6, limit_bytes: 10 * GIB, limit_is_custom: false, files_percent: 10 },
 ];
 const server = { total_bytes: 100e9, used_bytes: 91e9, free_bytes: 9e9, accounts_files_bytes: 12e9, databases_bytes: 1e9, budget_bytes: null };
 const data = { server, default_limit_bytes: 10 * GIB, users };
@@ -38,11 +38,12 @@ const english = renderStorageBody(data);
 const withBudget = renderStorageBody(budgeted);
 const editingCustom = renderStorageBody(data, { editingId: 3 });
 const editingDefault = renderStorageBody(data, { editingId: 2, busyId: 2 });
+const wiping = renderStorageBody(data, { wipeBusyId: 4 });
 localStorage.setItem("televault:lang", "uk");
 const ukrainian = renderStorageBody(data, { editingId: 3 });
 const levels = [0, 79, 80, 99, 100, 250].map(usageLevel);
 const percents = [percentOf(1, 3), percentOf(999, 1000), percentOf(5, 0)];
-process.stdout.write(JSON.stringify({ english, withBudget, editingCustom, editingDefault, ukrainian, levels, percents }));
+process.stdout.write(JSON.stringify({ english, withBudget, editingCustom, editingDefault, wiping, ukrainian, levels, percents }));
 """
 
 
@@ -143,3 +144,24 @@ def test_the_editor_bounds_match_the_servers():
 
     source = (REPO_ROOT / "web" / "js" / "lib" / "admin-storage.js").read_text(encoding="utf-8")
     assert f"LIMIT_MIN_GB = {MEDIA_LIMIT_MIN_GB};" in source and f"LIMIT_MAX_GB = {MEDIA_LIMIT_MAX_GB};" in source
+
+
+def test_only_accounts_with_an_archive_offer_removing_files(out):
+    accounts = out["english"].split("Accounts, biggest first")[1]
+    assert accounts.count("data-wipe-files=") == 2  # "near" has no archive, so it has nothing to remove
+    assert 'data-wipe-files="3"' not in accounts and 'data-wipe-files="2"' in accounts and 'data-wipe-files="4"' in accounts
+
+
+def test_the_wipe_button_carries_the_escaped_username_for_the_typed_confirmation(out):
+    assert 'data-username="over&lt;b&gt;"' in out["english"]
+
+
+def test_the_wipe_button_is_disabled_only_for_the_account_being_wiped(out):
+    html = out["wiping"].split("Accounts, biggest first")[1]
+    row4 = html.split('data-wipe-files="4"')[1].split("</button>")[0]
+    row2 = html.split('data-wipe-files="2"')[1].split("</button>")[0]
+    assert "disabled" in row4 and "disabled" not in row2
+
+
+def test_the_wipe_button_is_translated(out):
+    assert "Remove files" in out["english"] and "Видалити файли" in out["ukrainian"]

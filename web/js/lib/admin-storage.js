@@ -143,20 +143,26 @@ function renderUserRow(user, ui) {
   const editing = ui.editingId === user.id;
   const control = editing
     ? renderLimitEditor(user, ui.busyId === user.id)
-    : `<button type="button" class="modal__btn admin-storage-row__change" data-limit-edit="${user.id}">${t("admin.limitChange")}</button>`;
+    : `<button type="button" class="modal__btn" data-limit-edit="${user.id}">${t("admin.limitChange")}</button>`;
+  // "Remove files" (POST /api/admin/users/{id}/wipe-files): only for an account that has an archive.
+  // Its typed confirmation lives in views/admin.js.
+  const wipe = user.has_archive
+    ? `<button type="button" class="modal__btn" data-wipe-files="${user.id}" data-username="${escapeHtml(user.username)}" ${ui.wipeBusyId === user.id ? "disabled" : ""}>${t("admin.wipeFilesButton")}</button>`
+    : "";
   return `
     <li class="admin-storage-row admin-storage-row--${level}">
       <div class="admin-user-row__top"><span class="admin-user-row__name">${escapeHtml(user.username)}</span>${locked}${custom}</div>
       ${bar(user.files_percent, level, `${user.username}: ${files}`)}
       <div class="admin-user-row__meta">${escapeHtml(files)}${word ? ` · <strong>${escapeHtml(word)}</strong>` : ""} · ${escapeHtml(db)}</div>
-      ${control}
+      <div class="admin-storage-row__actions">${control}${wipe}</div>
     </li>`;
 }
 
 /**
  * The inside of the Storage card for a loaded result.
  * @param {{server: object, default_limit_bytes: number, users: object[]}} data the response of GET /api/admin/storage
- * @param {{editingId?: number|null, busyId?: number|null}} [ui] which account's limit editor is open, and whether it is saving
+ * @param {{editingId?: number|null, busyId?: number|null, wipeBusyId?: number|null}} [ui] which account's limit editor is open, whether it is saving,
+ *   and which account's files are being removed right now
  */
 function renderStorageBody(data, ui = {}) {
   const rows = data.users.map((u) => renderUserRow(u, ui)).join("");

@@ -119,6 +119,7 @@ def storage_overview(control_conn: Connection = Depends(get_control_db)) -> Admi
                 username=row["username"],
                 is_locked=row["is_locked"],
                 files_bytes=files,
+                has_archive=row["archive_db_ref"] is not None,
                 database_bytes=db_bytes,
                 limit_bytes=limit,
                 limit_is_custom=bool(row.get("media_limit_bytes")),
