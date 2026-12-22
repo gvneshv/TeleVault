@@ -11,7 +11,7 @@ What counts today:
     - Telegram ended the session (only linking again helps).
 
 On top of that the answer carries `notes`, one pointer per event the person can open (see NoteOut): a deletion or an edit (-> that message),
-a finished backfill and the account's storage getting almost full or full (-> Settings -> Files),
+a finished backfill, the account's storage getting almost full or full and the administrator removing the account's saved files (-> Settings -> Files),
 and for the admin another account's storage getting almost full or full (-> Admin) or an account blocked by the login throttle (-> Admin).
 
 Privacy: the answer never carries a message's words or a sender.
@@ -115,6 +115,10 @@ def get_alerts(
                 notes, omitted = _archive_notes(tenant_conn, notes_since_dt, now, _limit_for(user))
         except (HTTPException, SQLAlchemyError):
             notes, omitted = [], 0  # Same rule as the count: unreadable means "no notes", the health strip explains why.
+    if notes_since_dt is not None:
+        # Written by the admin's wipe (api/routes/admin.py) into the audit log; the log is the only record, so a note can never claim a wipe that did not happen.
+        for row in control_db.queries.list_media_files_wiped_since(control_conn, current["user_id"], notes_since_dt, EVENTS_PER_KIND):
+            notes.append(NoteOut(id=f"wipe:{row['id']}", kind="files_wiped", at=row["at"]))
     if current["is_admin"]:
         notes += _admin_notes(control_conn, current["user_id"], notes_since_dt, now)
     notes.sort(key=lambda n: n.at, reverse=True)

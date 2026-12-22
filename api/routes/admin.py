@@ -27,7 +27,7 @@ from sqlalchemy import text as sql_text
 from sqlalchemy.engine import Connection
 
 import control_db
-from api.dependencies import get_control_db, get_current_user
+from api.dependencies import archive_target_for_user, get_control_db, get_current_user
 from api.process_utils import running_process_reason
 from api.schemas import (
     AdminActionOut,
@@ -42,10 +42,15 @@ from api.schemas import (
     AdminUserDeleteOut,
     AdminUserListOut,
     AdminUserOut,
+    AdminWipeFilesIn,
+    AdminWipeFilesOut,
 )
 from config import settings
+import db
 from db.deprovisioning import drop_archive_database
+from db.queries import media_removed_status_ready, wipe_stored_media
 from utils.security import DecodedAccessToken
+from utils.media_files import remove_media_files
 from utils.storage_usage import directory_bytes, server_disk
 from utils.worker_paths import backfill_status_path, heartbeat_path, media_dir
 
@@ -157,6 +162,73 @@ def set_media_limit(
             detail={"reason": "control_database_not_migrated", "message": "Run `alembic -c alembic_control.ini upgrade head` first."},
         )
     return AdminActionOut()
+
+
+@router.post("/users/{user_id}/wipe-files", response_model=AdminWipeFilesOut, summary="Delete one account's saved files (not its messages)")
+def wipe_user_files(
+    user_id: int,
+    body: AdminWipeFilesIn,
+    current: DecodedAccessToken = Depends(get_current_user),
+    control_conn: Connection = Depends(get_control_db),
+) -> AdminWipeFilesOut:
+    """
+    Free disk space by deleting every file TeleVault saved for the target account: photos, videos, voice messages, audio and documents.
+    The MESSAGES stay, with their words, edit history and deletion flags; each file's record stays too, now with the status 'removed',
+    so the chat view says "removed by the administrator" instead of showing nothing.
+    Nothing here reads a message or opens a file: the admin sees counts, never content.
+
+    This is the admin acting on ANOTHER person's data, so the guards are deliberately heavy (privacy: it is their archive, the admin only owns the disk):
+      - the body must repeat the target's username (the UI makes the admin type it; checked again here, 400 `confirmation_mismatch`);
+      - the target must not be the caller (400; the owner clears their own files in Settings -> Files) and cannot be an admin;
+      - 409 while the target's archiver or a backfill runs (the same reasons and wording as deleting an account): a running download would race the deletion;
+      - 409 `archive_outdated` for an archive that has not been migrated to k8f2b6d0e359 yet, 409 `archive_unattached` for an account without an archive.
+    Afterwards the account's owner gets a note in the bell ("the administrator removed your saved files", see api/routes/alerts.py) and the audit log gets one event.
+
+    Irreversible, and for a message that was already DELETED in Telegram the file is gone for good: it cannot be downloaded again.
+    Files of messages that still exist on Telegram are not re-queued either (see the 'removed' status in db/schema.py).
+    'pending' downloads are left alone: they start again when the archiver does.
+
+    Order of events: the archive transaction commits first, the files are deleted from the disk second, the audit event is written last.
+    A crash after the commit leaves unreferenced files, which the archiver's start-up sweep removes.
+    A failure to delete one file (permissions) is not an error: it is counted by remove_media_files(), `bytes_freed` is what really left the disk.
+    """
+    if user_id == current["user_id"]:
+        raise HTTPException(status_code=400, detail="Use Settings -> Files to clear your own files.")
+
+    target = control_db.queries.get_user_by_id(control_conn, user_id)
+    if target is None:
+        raise HTTPException(status_code=404, detail="No such user.")
+    if target["is_admin"]:
+        raise HTTPException(status_code=400, detail="An admin account's files cannot be wiped here.")
+    if body.confirm_username != target["username"]:
+        raise HTTPException(status_code=400, detail={"message": "The typed username does not match.", "reason": "confirmation_mismatch"})
+    if target["archive_db_ref"] is None:
+        raise HTTPException(status_code=409, detail={"message": "This account has no archive, so there are no saved files.", "reason": "archive_unattached"})
+
+    reason = running_process_reason(heartbeat_path(user_id), backfill_status_path(user_id))
+    if reason is not None:
+        raise HTTPException(
+            status_code=409,
+            detail={"message": "Stop the userbot and any running backfill before removing an account's files.", "reason": reason},
+        )
+
+    archive_ref, login = archive_target_for_user(target)
+    before = directory_bytes(media_dir(user_id))
+    conn = db.get_tenant_connection(archive_ref, login)
+    try:
+        if not media_removed_status_ready(conn):
+            raise HTTPException(
+                status_code=409,
+                detail={"message": "This archive has not been updated yet. Run `python scripts/migrate_archives.py` first.", "reason": "archive_outdated"},
+            )
+        wiped = wipe_stored_media(conn)
+    finally:
+        conn.close()
+
+    remove_media_files(user_id, wiped["media_paths"])
+    control_db.queries.record_media_files_wiped(control_conn, user_id, actor_id=current["user_id"])
+    logger.info("Admin wiped saved files of user id=%s: %d record(s).", user_id, wiped["files"])
+    return AdminWipeFilesOut(files_removed=wiped["files"], bytes_freed=max(0, before - directory_bytes(media_dir(user_id))))
 
 
 @router.post("/users/{user_id}/lock", response_model=AdminActionOut, summary="Lock an account")

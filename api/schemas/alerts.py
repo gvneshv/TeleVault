@@ -16,6 +16,7 @@ NoteKind = Literal[
     "admin_disk_almost_full",
     "admin_disk_full",
     "admin_login_throttled",
+    "files_wiped",
 ]
 
 
@@ -30,6 +31,7 @@ class NoteOut(BaseModel):
     `chat_id` + `message_id` (the archive's own id) are what `#/chats/<chat_id>/m/<message_id>` needs.
     `chat_name` is the person's own chat name, shown only to them: it is deliberately NOT meant for a push payload
     (a push service is a third party; see the Web Push step).
+    "files_wiped" is the person's own note that the administrator removed their saved files (it names no one and no chat).
     `user_id` / `username` are set on admin notes, `count` is the number of messages a backfill saved or of blocked login attempts.
     """
 

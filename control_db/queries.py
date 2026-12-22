@@ -1069,6 +1069,44 @@ def _insert_audit_log(
     )
 
 
+def record_media_files_wiped(conn: Connection, user_id: int, actor_id: int) -> None:
+    """
+    Write the audit event for an administrator deleting one account's saved FILES (api/routes/admin.py, POST /users/{id}/wipe-files), and commit it.
+    The event is also what the account's owner is told about: GET /api/alerts turns it into a note (list_media_files_wiped_since),
+    so there is no separate "notification" table to keep in step with the log.
+    Written AFTER the archive change and the file deletion succeeded: an event for a wipe that did not happen would tell the owner something false.
+    It records who and when only - no counts, no file or chat names.
+    """
+    try:
+        _insert_audit_log(conn, event_type="media_files_wiped_by_admin", user_id=user_id, actor_id=actor_id)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+
+def list_media_files_wiped_since(conn: Connection, user_id: int, since: Any, limit: int) -> list[dict[str, Any]]:
+    """
+    When an administrator wiped this account's saved files after `since`, newest first, at most `limit`: [{"id": audit row id, "at": time}].
+    For the account owner's own notes.
+    The id makes the note's id stable ("wipe:<id>"), so reading it once keeps it read.
+    The actor is not returned: the note says what happened to the files, and a single-admin instance has no other candidate anyway.
+    """
+    rows = conn.execute(
+        sql_text(
+            """
+            SELECT id, created_at AS at
+            FROM auth_audit_log
+            WHERE event_type = 'media_files_wiped_by_admin' AND user_id = :user_id AND created_at > :since
+            ORDER BY created_at DESC, id DESC
+            LIMIT :limit
+            """
+        ),
+        {"user_id": user_id, "since": since, "limit": limit},
+    ).mappings().all()
+    return [dict(r) for r in rows]
+
+
 def list_login_throttled_since(conn: Connection, since: Any) -> list[dict[str, Any]]:
     """
     Accounts whose login was temporarily blocked by the failed-password throttle after `since`: one row per account,

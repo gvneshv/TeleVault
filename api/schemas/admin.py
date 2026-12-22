@@ -12,7 +12,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
-from utils.validation import MEDIA_LIMIT_MAX_GB, MEDIA_LIMIT_MIN_GB
+from utils.validation import MEDIA_LIMIT_MAX_GB, MEDIA_LIMIT_MIN_GB, USERNAME_MAX_LENGTH
 
 
 class AdminUserOut(BaseModel):
@@ -127,3 +127,20 @@ class AdminMediaLimitIn(BaseModel):
     `limit_gb` in GB counted like MEDIA_ACCOUNT_LIMIT_GB (1024 cubed); null puts the account back on the default."""
 
     limit_gb: int | None = Field(default=None, ge=MEDIA_LIMIT_MIN_GB, le=MEDIA_LIMIT_MAX_GB)
+
+
+class AdminWipeFilesIn(BaseModel):
+    """POST /admin/users/{id}/wipe-files.
+    `confirm_username` must equal the target's username exactly: the UI makes the admin type it, and the server checks it again,
+    so a script or a stale page cannot wipe an account's files by a bare POST.
+    Bounded like every client-supplied string."""
+
+    confirm_username: str = Field(max_length=USERNAME_MAX_LENGTH)
+
+
+class AdminWipeFilesOut(BaseModel):
+    """What a wipe did: `files_removed` stored files marked as removed (and deleted from the disk),
+    `bytes_freed` measured on the disk before and after (not the sizes Telegram declared)."""
+
+    files_removed: int
+    bytes_freed: int

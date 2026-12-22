@@ -58,6 +58,8 @@ from .sender import (
 )
 from .admin import (
     AdminUserOut,
+    AdminWipeFilesIn,
+    AdminWipeFilesOut,
     AdminUserListOut,
     AdminActionOut,
     AdminUserDeleteOut,
@@ -142,6 +144,8 @@ __all__ = [
     "SenderDetailOut",
     # admin
     "AdminUserOut",
+    "AdminWipeFilesIn",
+    "AdminWipeFilesOut",
     "AdminUserListOut",
     "AdminActionOut",
     "AdminUserDeleteOut",

@@ -168,6 +168,29 @@ def edit_tracking_ready(conn: Connection) -> bool:
     return present
 
 
+# The 'removed' media status (migration k8f2b6d0e359) is a widened CHECK constraint, not a table or a column, so the probe reads the constraint's own definition.
+# A migrated archive never goes back: positive answers are cached per database.
+_archives_with_removed_status: set[str] = set()
+
+
+def media_removed_status_ready(conn: Connection) -> bool:
+    """True when this archive accepts the 'removed' media status (migration k8f2b6d0e359).
+    Writing 'removed' to an archive that has not been migrated would die on the old CHECK constraint, so the admin's wipe asks first and answers 409 "archive_outdated"."""
+    name = conn.engine.url.database or ""
+    if name in _archives_with_removed_status:
+        return True
+    definition = conn.execute(
+        sql_text(
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+            "WHERE conname = 'ck_message_media_status' AND conrelid = to_regclass('public.message_media')"
+        )
+    ).scalar()
+    present = bool(definition and "'removed'" in definition)
+    if present:
+        _archives_with_removed_status.add(name)
+    return present
+
+
 def text_is_off(conn: Connection) -> bool:
     """True when the owner switched the Text switch off (Settings -> Files): new messages are then recorded without their words.
     Always False on an archive without the policy or without migration i6d0f4b8c137."""
@@ -2383,6 +2406,40 @@ def _stored_media_paths(conn: Connection, where: str = "TRUE", params: dict[str,
         )
         paths.extend(row[0] for row in history)
     return paths
+
+
+def wipe_stored_media(conn: Connection) -> dict[str, Any]:
+    """
+    Mark every STORED file of the archive as 'removed' and hand back where those files were,
+    so the CALLER deletes them from the disk (utils.media_files.remove_media_files)
+    AFTER this transaction committed - the same order every removal here follows: a crash in between leaves an unreferenced file
+    (the archiver's start-up sweep deletes it), never a row that points at a file that is gone.
+
+    Returns {"files": n, "media_paths": [...]}.
+    `files` counts the current files and the kept files of earlier versions of edited messages alike:
+    both use the disk and both count toward the account's limit.
+
+    Only 'stored' rows change.
+    Messages, edit history, deletion snapshots and every other media row (pending, refused, failed, skipped) are untouched:
+    a 'pending' file still downloads when the archiver next runs, because wiping frees what is there now and is not a switch that turns downloading off.
+    `file_path` goes to NULL in the same statement as the status (ck_message_media_path: a path exists only while the status is 'stored').
+    The paths are READ first, in the same transaction: an UPDATE ... RETURNING would only give back the new, empty value.
+
+    Requires an archive that accepts 'removed' (media_removed_status_ready); the caller checks, this does not.
+    """
+    tables = ["message_media"]
+    if edit_tracking_ready(conn):
+        tables.append("message_media_history")  # the files kept for earlier versions of edited messages
+    paths: list[str] = []
+    try:
+        for table in tables:
+            paths.extend(row[0] for row in conn.execute(sql_text(f"SELECT file_path FROM {table} WHERE status = 'stored'")))
+            conn.execute(sql_text(f"UPDATE {table} SET status = 'removed', file_path = NULL WHERE status = 'stored'"))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return {"files": len(paths), "media_paths": paths}
 
 
 def clear_all_data(conn: Connection) -> dict[str, Any]:
