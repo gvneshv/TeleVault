@@ -93,6 +93,8 @@ function noteText(note) {
       return fill(t("notes.adminDiskFull"), { user });
     case "admin_login_throttled":
       return fill(t("notes.adminThrottled"), { user, n });
+    case "files_wiped":
+      return t("notes.filesWiped");
     default:
       return "";
   }

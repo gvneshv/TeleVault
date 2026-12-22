@@ -68,6 +68,7 @@ export const en = {
   "media.status.unavailable": "no longer available on Telegram",
   "media.status.failed": "saving failed",
   "media.status.replaced": "replaced before it was saved",
+  "media.status.removed": "removed by the administrator to free disk space",
   "media.unit.B": "B",
   "media.unit.KB": "KB",
   "media.unit.MB": "MB",
@@ -77,6 +78,8 @@ export const en = {
   "settings.filesWaiting": "{n} waiting to be saved.",
   "settings.filesRefused":
     "{n} could not be saved (too large, storage full or failed). The size limit for one file is {max}.",
+  "settings.filesRemoved":
+    "{n} removed by the administrator to free disk space. The messages are kept.",
   "settings.filesRetry": "Try again",
   "settings.filesRetrying": "Queuing...",
   "settings.filesQueueTitle": "Storage and queue",
@@ -659,6 +662,7 @@ export const en = {
   "admin.lockButton": "Lock",
   "admin.unlockButton": "Unlock",
   "admin.deleteButton": "Delete",
+  "admin.wipeFilesButton": "Remove files",
   "admin.tgLinked": "Telegram linked",
   "admin.tgNotLinked": "Telegram not linked",
   "admin.tgSessionEnded": "Telegram session ended",
@@ -685,6 +689,12 @@ export const en = {
   "admin.deleteConfirmTitle": "Delete account",
   "admin.deleteConfirmMessage":
     "This permanently deletes the account, its archive database, and its Telegram link.",
+  "admin.wipeFilesConfirmTitle": "Remove saved files",
+  "admin.wipeFilesConfirmMessage":
+    "This permanently deletes every photo, video, voice message, audio file and document saved for this account, to free disk space. Their messages and text are kept. Files of messages already deleted in Telegram can never be saved again. The account owner is told.",
+  "admin.wipeFilesDone": "Removed {n} files and freed {size}.",
+  "admin.wipeFilesOutdated":
+    "This account's archive has not been updated yet. Run python scripts/migrate_archives.py first.",
   "admin.searchUsersPlaceholder": "Search users by name…",
   "admin.searchInvitesPlaceholder": "Search invites by used-by name or #id…",
   "admin.noMatches": "Nothing matches your search.",
@@ -1063,6 +1073,8 @@ export const en = {
   "notes.adminDiskFull": "{user}'s storage is full",
   "notes.adminThrottled":
     "{user} was temporarily blocked from logging in ({n} blocked attempts)",
+  "notes.filesWiped":
+    "The administrator removed your saved files to free disk space. Your messages are kept.",
   "alerts.region": "Alerts",
   "alerts.stopped":
     "The archiver is stopped: new messages and deletions are not being saved.",

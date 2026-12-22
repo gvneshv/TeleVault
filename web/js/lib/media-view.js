@@ -41,6 +41,7 @@ const WAITING_STATUSES = [
   "disk_full",
   "unavailable",
   "failed",
+  "removed",
 ];
 
 /** Extensions of documents the browser may open in a new tab (PDF, and plain text shown as text).

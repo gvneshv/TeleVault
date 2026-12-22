@@ -107,7 +107,7 @@ def test_a_hostile_file_name_cannot_inject_markup(js_dir):
     assert 'data-name="&quot;&gt;&lt;img' in box
 
 
-@pytest.mark.parametrize("status", ["pending", "replaced", "skipped", "too_large", "disk_full", "unavailable", "failed"])
+@pytest.mark.parametrize("status", ["pending", "replaced", "skipped", "too_large", "disk_full", "unavailable", "failed", "removed"])
 def test_a_file_that_is_not_stored_says_why_in_both_languages(js_dir, status):
     out = run(js_dir, [msg("video", status, 90_000_000)])
     for lang in ("en", "uk"):

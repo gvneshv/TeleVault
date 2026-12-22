@@ -47,14 +47,15 @@ const out = {
     ["admAlmost", noteText(n("admin_disk_almost_full", { username: "alice" }))],
     ["admFull", noteText(n("admin_disk_full", { username: "alice" }))],
     ["admThrottle", noteText(n("admin_login_throttled", { username: "alice", count: 3 }))],
+    ["wiped", noteText(n("files_wiped"))],
   ]),
   target: Object.fromEntries(
-    ["deleted", "edited", "backfill_done", "backfill_failed", "disk_almost_full", "disk_full", "admin_disk_almost_full", "admin_disk_full", "admin_login_throttled"].map((k) => [
+    ["deleted", "edited", "backfill_done", "backfill_failed", "disk_almost_full", "disk_full", "admin_disk_almost_full", "admin_disk_full", "admin_login_throttled", "files_wiped"].map((k) => [
       k,
       noteTarget(n(k, { chat_id: -1001, message_id: 77 })),
     ]),
   ),
-  withTime: ["deleted", "backfill_done", "admin_login_throttled"].map((k) => noteHasTime(n(k))),
+  withTime: ["deleted", "backfill_done", "admin_login_throttled", "files_wiped"].map((k) => noteHasTime(n(k))),
   withoutTime: ["disk_full", "disk_almost_full", "admin_disk_full", "admin_disk_almost_full"].map((k) => noteHasTime(n(k))),
   poll: POLL_MS,
 };
@@ -105,6 +106,7 @@ class TestDecisions:
         assert text["admAlmost"] == "alice's storage is almost full"
         assert text["admFull"] == "alice's storage is full"
         assert "alice" in text["admThrottle"] and "3" in text["admThrottle"]
+        assert text["wiped"] == "The administrator removed your saved files to free disk space. Your messages are kept."
 
     def test_deletions_and_edits_lead_to_the_exact_message(self, out):
         for kind in ("deleted", "edited"):
@@ -114,8 +116,8 @@ class TestDecisions:
         for kind in ("backfill_done", "backfill_failed"):
             assert out["target"][kind] == {"to": "backfill"}
 
-    def test_own_storage_leads_to_settings_files(self, out):
-        for kind in ("disk_almost_full", "disk_full"):
+    def test_own_storage_and_a_files_wipe_lead_to_settings_files(self, out):
+        for kind in ("disk_almost_full", "disk_full", "files_wiped"):
             assert out["target"][kind] == {"to": "settings-files"}
 
     def test_other_accounts_storage_and_throttles_lead_to_admin(self, out):
@@ -123,7 +125,7 @@ class TestDecisions:
             assert out["target"][kind] == {"to": "admin"}
 
     def test_events_show_a_time_and_states_do_not(self, out):
-        assert out["withTime"] == [True, True, True]
+        assert out["withTime"] == [True, True, True, True]  # a wipe is an event, not a state
         assert out["withoutTime"] == [False, False, False, False]
 
     def test_polling_is_about_once_a_minute(self, out):

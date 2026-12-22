@@ -66,6 +66,7 @@ export const uk = {
   "media.status.unavailable": "більше недоступний у Telegram",
   "media.status.failed": "не вдалося зберегти",
   "media.status.replaced": "замінено, не встигнувши зберегти",
+  "media.status.removed": "видалено адміністратором, щоб звільнити місце",
   "media.unit.B": "Б",
   "media.unit.KB": "КБ",
   "media.unit.MB": "МБ",
@@ -75,6 +76,8 @@ export const uk = {
   "settings.filesWaiting": "Очікують збереження: {n}.",
   "settings.filesRefused":
     "Не вдалося зберегти: {n} (завеликі, сховище заповнене або збій). Ліміт розміру одного файлу: {max}.",
+  "settings.filesRemoved":
+    "Видалено адміністратором, щоб звільнити місце: {n}. Повідомлення збережено.",
   "settings.filesRetry": "Спробувати ще раз",
   "settings.filesRetrying": "Додаємо до черги...",
   "settings.filesQueueTitle": "Сховище і черга",
@@ -656,6 +659,7 @@ export const uk = {
   "admin.lockButton": "Заблокувати",
   "admin.unlockButton": "Розблокувати",
   "admin.deleteButton": "Видалити",
+  "admin.wipeFilesButton": "Видалити файли",
   "admin.tgLinked": "Telegram підключено",
   "admin.tgNotLinked": "Telegram не підключено",
   "admin.tgSessionEnded": "Сесію Telegram завершено",
@@ -682,6 +686,12 @@ export const uk = {
   "admin.deleteConfirmTitle": "Видалення облікового запису",
   "admin.deleteConfirmMessage":
     "Це остаточно видалить обліковий запис, його базу даних архіву та підключення Telegram.",
+  "admin.wipeFilesConfirmTitle": "Видалення збережених файлів",
+  "admin.wipeFilesConfirmMessage":
+    "Це остаточно видалить усі фото, відео, голосові повідомлення, аудіо та документи, збережені для цього облікового запису, щоб звільнити місце. Самі повідомлення та текст залишаться. Файли повідомлень, уже видалених у Telegram, більше ніколи не вдасться зберегти. Власник облікового запису отримає сповіщення.",
+  "admin.wipeFilesDone": "Видалено файлів: {n}. Звільнено: {size}.",
+  "admin.wipeFilesOutdated":
+    "Архів цього облікового запису ще не оновлено. Спершу виконайте python scripts/migrate_archives.py.",
   "admin.searchUsersPlaceholder": "Пошук користувачів за іменем…",
   "admin.searchInvitesPlaceholder": "Пошук запрошень за іменем або #id…",
   "admin.noMatches": "Нічого не знайдено.",
@@ -1071,6 +1081,8 @@ export const uk = {
   "notes.adminDiskFull": "Сховище користувача {user} заповнене",
   "notes.adminThrottled":
     "Користувача {user} тимчасово заблоковано від входу (заблокованих спроб: {n})",
+  "notes.filesWiped":
+    "Адміністратор видалив ваші збережені файли, щоб звільнити місце. Повідомлення збережено.",
   "alerts.region": "Сповіщення",
   "alerts.stopped":
     "Архіватор зупинено: нові повідомлення та видалення не зберігаються.",

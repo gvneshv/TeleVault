@@ -2053,6 +2053,8 @@ function renderFilesUsage() {
   const lines = [fill(t("settings.filesStored"), { n: u.stored_files })];
   if (u.counts.pending)
     lines.push(fill(t("settings.filesWaiting"), { n: u.counts.pending }));
+  if (u.counts.removed)
+    lines.push(fill(t("settings.filesRemoved"), { n: u.counts.removed }));
   if (refused)
     lines.push(
       fill(t("settings.filesRefused"), {
