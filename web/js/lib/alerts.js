@@ -95,6 +95,13 @@ function noteText(note) {
       return fill(t("notes.adminThrottled"), { user, n });
     case "files_wiped":
       return t("notes.filesWiped");
+    case "media_saved_all":
+      return fill(t("notes.mediaSavedAll"), { n });
+    case "media_saved_partial":
+      return fill(t("notes.mediaSavedPartial"), {
+        n,
+        missed: note.not_saved_count ?? 0,
+      });
     default:
       return "";
   }
@@ -106,6 +113,9 @@ function noteText(note) {
  */
 function noteTarget(note) {
   switch (note.kind) {
+    case "media_saved_all":
+      // Nothing to check: the list of chats is just a friendly place to land.
+      return { to: "chat", hash: chatRouteHash(null, null) };
     case "deleted":
     case "edited":
       return {
@@ -419,7 +429,10 @@ function render() {
 
 async function poll() {
   // No token yet (page load before the silent refresh finished) or signed out: nothing to ask, and no per-account key to use.
-  if (document.hidden || getCurrentUserId() === null) return;
+  // A HIDDEN tab polls too, on purpose: the tab-icon dot and the "(N)" in the title exist for exactly the person who is looking at another tab.
+  // Skipping hidden tabs (the first version did) meant they appeared only once the tab was clicked, when the bell is in plain sight anyway.
+  // Browsers slow a background tab's timer down to about once a minute, which matches POLL_MS; a phone may freeze the page entirely (only Web Push can reach that).
+  if (getCurrentUserId() === null) return;
   const stored = loadStored();
   const query = stored.floor
     ? `?notes_since=${encodeURIComponent(stored.floor)}`

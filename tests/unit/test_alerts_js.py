@@ -48,9 +48,11 @@ const out = {
     ["admFull", noteText(n("admin_disk_full", { username: "alice" }))],
     ["admThrottle", noteText(n("admin_login_throttled", { username: "alice", count: 3 }))],
     ["wiped", noteText(n("files_wiped"))],
+    ["savedAll", noteText(n("media_saved_all", { count: 12, not_saved_count: 0 }))],
+    ["savedPartial", noteText(n("media_saved_partial", { count: 9, not_saved_count: 3 }))],
   ]),
   target: Object.fromEntries(
-    ["deleted", "edited", "backfill_done", "backfill_failed", "disk_almost_full", "disk_full", "admin_disk_almost_full", "admin_disk_full", "admin_login_throttled", "files_wiped"].map((k) => [
+    ["deleted", "edited", "backfill_done", "backfill_failed", "disk_almost_full", "disk_full", "admin_disk_almost_full", "admin_disk_full", "admin_login_throttled", "files_wiped", "media_saved_all", "media_saved_partial"].map((k) => [
       k,
       noteTarget(n(k, { chat_id: -1001, message_id: 77 })),
     ]),
@@ -108,6 +110,14 @@ class TestDecisions:
         assert "alice" in text["admThrottle"] and "3" in text["admThrottle"]
         assert text["wiped"] == "The administrator removed your saved files to free disk space. Your messages are kept."
 
+    def test_the_saved_files_notes_give_counts_only(self, out):
+        assert out["text"]["savedAll"] == "The waiting files are saved: 12 in total"
+        assert out["text"]["savedPartial"] == "The waiting files were processed: 9 saved, 3 could not be saved. Open Files to see why."
+
+    def test_all_saved_leads_to_the_chats_and_partial_to_settings_files(self, out):
+        assert out["target"]["media_saved_all"] == {"to": "chat", "hash": "#/chats"}
+        assert out["target"]["media_saved_partial"] == {"to": "settings-files"}
+
     def test_deletions_and_edits_lead_to_the_exact_message(self, out):
         for kind in ("deleted", "edited"):
             assert out["target"][kind] == {"to": "chat", "hash": "#/chats/-1001/m/77"}
@@ -154,3 +164,13 @@ class TestSource:
     def test_texts_are_escaped_before_going_into_markup(self):
         for needle in ('escapeHtml(t("alerts.stopped"))', 'escapeHtml(t("alerts.sessionEnded"))', "escapeHtml(noteText(note))", 'data-note-id="${escapeHtml(note.id)}"'):
             assert needle in ALERTS_JS
+
+
+def test_a_hidden_tab_still_polls():
+    """The tab-icon dot and the "(N)" in the title are for the person looking at ANOTHER tab.
+    The first version returned from poll() while document.hidden, so they appeared only once the tab was clicked - when the bell is in plain sight anyway."""
+    source = (REPO_ROOT / "web" / "js" / "lib" / "alerts.js").read_text(encoding="utf-8")
+    body = source.split("async function poll() {")[1].split("\n}\n")[0]
+    code = "\n".join(line for line in body.splitlines() if not line.strip().startswith("//"))
+    assert "document.hidden" not in code
+    assert "/api/alerts" in code  # the slice is the real poll(), not an empty match
