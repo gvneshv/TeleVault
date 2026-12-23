@@ -9,6 +9,31 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added - bell notes when the waiting files get saved (2026-12-23)
+
+- **What**: when the archiver works off the files that were waiting for it, the bell says so. Everything saved: "The waiting files are saved: N in total" (leads to the chat list, nothing to check). Some files could not be saved (too big, no room, gone from Telegram): "... N saved, M could not be saved. Open Files to see why." (leads to Settings -> Files). The notes carry counts only - no chat, file or message words - so they are safe for the Web Push step.
+- **How**: the downloader remembers which files waited at start-up; when none of them is left it writes a small marker file (`users/<id>/media_catchup.json`, utils/media_catchup.py) and `GET /api/alerts` turns it into a note (kinds `media_saved_all`, `media_saved_partial`; `NoteOut.not_saved_count`). No migration.
+- **Limits, on purpose**: only the backlog present when the archiver started is reported, so a live photo never rings the bell; if the archiver is stopped and restarted midway, the next run reports what was left; only the newest run is kept (two runs between visits show as one note). A file deleted or switched off while it downloads is neither saved nor missed.
+
+### Added - "unsaved media" reminder in the chat header (2026-12-23)
+
+- **What**: the line under the chat name now reads `588 messages · 0 edited · 0 deleted · 120 media`, and while files of this chat still wait for the archiver: `... · 7 unsaved media. Run the archiver to save them.` With the archiver running, the sentence is replaced by the same small curve animation Settings -> Files shows while it saves; while the archiver's state is not known yet (the first answer is a moment away) only the count is shown. A chat without files shows no media part. There is no new button on purpose (the sidebar has one); it is a reminder.
+- **"Unsaved" means `pending` only**: a refused (too large, disk full), failed, skipped or removed file would not be saved by running the archiver, so it is not counted as unsaved. A removed file still counts as media.
+- **Live**: the numbers ride on the chat record the live refresh already re-reads (about every 10 s), so they fall as files are saved and the wording changes the moment the archiver is started or stopped.
+- **API**: `GET /api/chats/{id}` gained `media_count` and `media_unsaved_count` (null in the chat list on purpose: the list stays a constant-cost read; null on an archive without the media table). Computed per request with one indexed join, not stored as counter columns, which every status change would have to maintain.
+- **The order, in words** (tooltip on the reminder, and a plain paragraph in Settings -> Files while files wait, because a phone has no tooltips): waiting files are saved in ONE queue for the whole account, in the order TeleVault first recorded their messages (`ORDER BY` the media row id) - not chat by chat and not by message date. It is not random. With waiting files in several chats, older files of one chat can come after newer files of another.
+
+### Fixed - tab-icon dot and title count appeared only when the tab was clicked (2026-12-22)
+
+- **Cause**: `poll()` in `web/js/lib/alerts.js` returned at once while `document.hidden`, so a background tab never asked for notes and caught up only when it became visible - exactly when the bell is in plain sight.
+- **Fix**: hidden tabs poll too (browsers slow a background timer to about once a minute, which is the poll interval). A phone may freeze a background page entirely; only Web Push can reach that. Guarded by a test, and by a real-browser run in which the page loads "hidden" and must still show `(1) TeleVault`.
+
+### Changed - "Remove files" moved to the Admin Storage card; Storage follows the Users list (2026-12-22)
+
+- **Moved**: the button is now next to "Change limit" in each account's Storage row (only for accounts that have an archive; `GET /api/admin/storage` rows gained `has_archive`), no longer in the Users list. Same typed confirmation and rules as before.
+- **Fixed**: locking, unlocking or deleting an account, and removing its files, now re-read the Storage card too. Before, its "Locked" badge and numbers changed only after a reload or "Refresh" (the files wipe even said in a comment that it re-read the card, which it did not).
+- Cache v93. Tests: `tests/unit/test_chat_header_js.py`, `tests/api/test_chat_media_counts_api.py`, additions to `test_admin_storage_js.py` and `test_alerts_js.py`.
+
 ### Added - the administrator can remove an account's saved files (2026-12-22)
 
 - **What**: Admin -> Users has a **Remove files** button per account. It deletes every file TeleVault saved for that account (photos, videos, voice messages, audio, documents, and the kept files of earlier versions of edited messages) to free disk space. The **messages, their words, edit history and deletion flags stay**. Nothing is read or opened: the admin sees counts, never content.
