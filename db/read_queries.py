@@ -493,6 +493,33 @@ def count_retention_candidates(conn: Connection, months: int, keep_deleted: bool
     return {"cutoff": cutoff, "count": int(row[0]), "oldest": row[1], "newest": row[2], "total": total}
 
 
+def _attach_media_counts(conn: Connection, chat: dict[str, Any]) -> None:
+    """
+    Add `media_count` (every file record of the chat) and `media_unsaved_count` (those still 'pending': waiting for the archiver) to ONE chat record.
+
+    Computed here, not kept as denormalized columns like message_count: only the open chat's header needs them,
+    and a counter column would have to follow every status change the downloader, the backfill, the policy switch and the admin's wipe make.
+    One indexed join for one chat; the chat LIST never calls this, so it stays a constant-cost read.
+    Both are None on an archive that has no message_media table yet.
+    Only 'pending' counts as unsaved: a refused, failed, skipped or removed file would not be saved by running the archiver.
+    """
+    chat["media_count"] = None
+    chat["media_unsaved_count"] = None
+    if not _message_media_ready(conn):
+        conn.rollback()
+        return
+    row = conn.execute(
+        sql_text(
+            "SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE mm.status = 'pending') AS waiting "
+            "FROM message_media mm JOIN messages m ON m.id = mm.message_id WHERE m.chat_id = :chat_id"
+        ),
+        {"chat_id": chat["chat_id"]},
+    ).one()
+    conn.rollback()  # a read-only transaction: do not leave it open
+    chat["media_count"] = int(row[0])
+    chat["media_unsaved_count"] = int(row[1])
+
+
 def get_chat(conn: Connection, chat_id: int) -> dict[str, Any] | None:
     """
     Return a single chat record with aggregate counts.
@@ -514,6 +541,7 @@ def get_chat(conn: Connection, chat_id: int) -> dict[str, Any] | None:
         return None
     chat = dict(row)
     _attach_unread_counts(conn, [chat])
+    _attach_media_counts(conn, chat)
     return chat
 
 

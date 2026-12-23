@@ -34,6 +34,16 @@ const state = {
   sessionEnded: false,
 };
 
+/**
+ * The archiver's last known state: "running" | "stopped" | "unknown" (before the first answer).
+ * For views that only need to say whether files can be saved right now (the chat header's "unsaved media" line);
+ * they follow changes through the `televault:archiverchange` event below.
+ * @returns {"running"|"stopped"|"unknown"}
+ */
+export function getArchiverStatus() {
+  return state.status;
+}
+
 /** @param {HTMLElement} button */
 function render(button) {
   const label = button.querySelector(".archiver-toggle__label");

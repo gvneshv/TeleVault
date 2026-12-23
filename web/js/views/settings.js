@@ -2070,6 +2070,10 @@ function renderFilesUsage() {
       ? `<p class="settings-help" role="status">${escapeHtml(t(refused ? "settings.filesDoneRefused" : "settings.filesDone"))}</p>`
       : "";
   const counts = `<p class="settings-help${working ? " files-progress__text" : ""}">${escapeHtml(lines.join(" "))}</p>`;
+  // How the waiting files are ordered, in words: the chat header says it in a tooltip, which a phone does not have.
+  const order = waiting
+    ? `<p class="settings-help">${escapeHtml(t("settings.filesOrderNote"))}</p>`
+    : "";
   const progress = working
     ? `<div class="files-progress">${curveLoaderMarkup(t("settings.filesLoaderLabel"))}<div>${counts}<p class="settings-help files-progress__text">${escapeHtml(t("settings.filesProgress"))}</p></div></div>`
     : counts;
@@ -2131,6 +2135,7 @@ function renderFilesUsage() {
       </div>
       <p class="settings-help">${escapeHtml(label)}</p>
       ${progress}
+      ${order}
       ${done}
       ${stop}
       ${retry}

@@ -3413,7 +3413,7 @@ mark.legal-placeholder {
 }
 
 /* The "N unsaved media" reminder in the header (see unsavedHtml in views/chat-view.js).
- *m The tooltip is what the dotted underline hints at. */
+   The tooltip is what the dotted underline hints at. */
 .cv-head__unsaved {
   color: var(--color-ink);
   text-decoration: underline dotted;

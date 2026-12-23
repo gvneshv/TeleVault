@@ -84,6 +84,11 @@ class ChatOut(BaseModel):
     `read_outbox_max_id` - private chats only: how far the OTHER person has read the owner's messages (Telegram's "double check mark");
                            null in groups, channels and when not known yet.
                            The chat view draws the check marks from it.
+    `media_count` / `media_unsaved_count` - ONLY on GET /api/chats/{chat_id} (null in the list, which must stay a constant-cost read):
+                           how many files of this chat TeleVault records (photos, videos, voice messages, audio, documents; any status),
+                           and how many of those are still waiting for the archiver ('pending').
+                           Null on an archive without the media table.
+                           Files that are refused, failed, skipped or removed are not "unsaved" here: running the archiver would not save them.
     `unread_count` - messages after that position that the owner did not write, counted from the archive and capped (the chat list's badge).
     """
 
@@ -100,6 +105,8 @@ class ChatOut(BaseModel):
     message_count: int = 0
     deleted_count: int = 0
     edited_count: int = Field(0, description="How many of those messages were edited at least once.")
+    media_count: int | None = Field(None, description="Files recorded for this chat (single-chat endpoint only).")
+    media_unsaved_count: int | None = Field(None, description="Of those, how many still wait for the archiver (single-chat endpoint only).")
     last_message_at: datetime | None = None
     last_message_preview: str | None = Field(
         None,

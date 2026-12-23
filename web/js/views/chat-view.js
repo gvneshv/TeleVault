@@ -59,6 +59,8 @@ import { apiFetch } from "../lib/auth.js";
 import { describeError } from "../lib/errors.js";
 import { renderArchiveErrorState } from "../lib/archive-error.js";
 import { renderIcons } from "../lib/icons.js";
+import { curveLoaderMarkup, startCurveLoaders } from "../lib/curve-loader.js";
+import { getArchiverStatus } from "../archiver-toggle.js";
 import {
   chatDisplayName,
   fetchDisplayNames,
@@ -801,13 +803,39 @@ function isOwnMessage(message) {
 const conversationRoot = () => document.getElementById("cv-conversation");
 const scroller = () => document.getElementById("cv-scroll");
 
-/** "N messages" / "N edited" / "N deleted" line under the chat name. */
+/** "N messages · N edited · N deleted · N media" line under the chat name.
+ *  The media part is left out for a chat without files (a text-only chat would read "0 media" for nothing). */
 function countsLine(chat) {
-  return [
+  const parts = [
     plural("cv.messagesCount", chat.message_count),
     fill(t("cv.editedCount"), { n: chat.edited_count }),
     fill(t("cv.deletedCount"), { n: chat.deleted_count }),
-  ].join(" · ");
+  ];
+  if (chat.media_count > 0)
+    parts.push(fill(t("cv.mediaCount"), { n: chat.media_count }));
+  return parts.join(" · ");
+}
+
+/**
+ * The reminder after the counts: files of this chat that are still waiting for the archiver (`media_unsaved_count`, from GET /api/chats/{id}).
+ *   - archiver stopped: "N unsaved media. Run the archiver to save them." (there is no button on purpose: the sidebar has one, this is only a reminder);
+ *   - archiver running: the count and the same small curve animation Settings -> Files shows while it saves, instead of the sentence;
+ *   - archiver state not known yet (the first answer is a moment away): the count alone, so a wrong instruction is never shown.
+ * The tooltip says how the queue is ordered (db.queries.next_pending_media: oldest recorded first, ONE queue for the whole account);
+ * Settings -> Files says the same in plain text, because a phone has no tooltips.
+ * Empty when nothing is waiting.
+ */
+// `status` defaults to the live one; tests pass each state in turn.
+function unsavedHtml(chat, status = getArchiverStatus()) {
+  const n = chat.media_unsaved_count;
+  if (!(n > 0)) return "";
+  const tip = escapeHtml(t("cv.unsavedOrderTip"));
+  const open = `<span class="cv-head__unsaved" title="${tip}">`;
+  if (status === "running") {
+    return ` · ${open}${escapeHtml(fill(t("cv.unsavedMedia"), { n }))} <span class="cv-head__saving">${curveLoaderMarkup(t("settings.filesLoaderLabel"))}</span></span>`;
+  }
+  const key = status === "stopped" ? "cv.unsavedMediaRun" : "cv.unsavedMedia";
+  return ` · ${open}${escapeHtml(fill(t(key), { n }))}</span>`;
 }
 
 /** The header: avatar, name, counts, and the two actions.
@@ -830,7 +858,7 @@ function renderConversationHeader() {
         <button type="button" class="cv-head__tool" id="cv-name-history" title="${escapeHtml(t("sender.historyOpen"))}" aria-label="${escapeHtml(t("sender.historyOpen"))}"><span class="nav-icon" data-icon="history"></span></button>`
           : ""
       }</h2>
-      <p class="cv-head__sub">${escapeHtml(countsLine(chat))}</p>
+      <p class="cv-head__sub">${escapeHtml(countsLine(chat))}${unsavedHtml(chat)}</p>
     </div>
     <div class="cv-head__actions">
       ${blocked ? `<span class="info-badge" id="cv-blocked-badge">${escapeHtml(t("cv.blockedBadge"))}</span>` : ""}
@@ -842,6 +870,7 @@ function renderConversationHeader() {
       </button>
     </div>`;
   renderIcons(head);
+  startCurveLoaders(head);
   document
     .getElementById("cv-rename")
     ?.addEventListener("click", () =>
@@ -2293,6 +2322,10 @@ async function liveTick() {
 
 function startLiveRefresh() {
   setInterval(liveTick, LIVE_REFRESH_MS);
+  // The archiver was started or stopped (sidebar button, or another device): the header's "unsaved media" line changes its wording at once.
+  document.addEventListener("televault:archiverchange", () => {
+    if (state.chat) renderConversationHeader();
+  });
   // Coming back to the page (unlocking a phone, switching browser tabs) should not wait for the next tick.
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) liveTick();
@@ -2393,4 +2426,5 @@ function initChatView() {
   });
 }
 
-export { initChatView, refreshChatView };
+// countsLine and unsavedHtml are exported only so tests/unit/test_chat_header_js.py can run the real header builders under Node.
+export { initChatView, refreshChatView, countsLine, unsavedHtml };
