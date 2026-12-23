@@ -1036,6 +1036,25 @@ def record_archive_owner(conn: Connection, owner_id: int, commit: bool = True) -
 # One archiver runs per account, so a job needs no locking.
 
 
+def pending_media_watermark(conn: Connection) -> int | None:
+    """The highest id among the files still waiting for their download, or None when nothing waits (or the archive has no message_media table yet).
+    The downloader works in id order, so "everything up to this id is settled" means the backlog that existed at this moment is done."""
+    if not _message_media_ready(conn):
+        conn.rollback()
+        return None
+    value = conn.execute(sql_text("SELECT MAX(id) FROM message_media WHERE status = 'pending'")).scalar()
+    conn.rollback()
+    return int(value) if value is not None else None
+
+
+def pending_media_up_to(conn: Connection, watermark: int) -> int:
+    """How many files with an id at or below `watermark` still wait (a re-queued one counts again).
+    Served by idx_message_media_status."""
+    value = conn.execute(sql_text("SELECT COUNT(*) FROM message_media WHERE status = 'pending' AND id <= :w"), {"w": watermark}).scalar()
+    conn.rollback()
+    return int(value or 0)
+
+
 def next_pending_media(conn: Connection) -> dict[str, Any] | None:
     """
     The oldest message_media row still waiting for its download, with what the downloader needs to fetch it, or None when the queue is empty

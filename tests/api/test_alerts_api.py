@@ -12,7 +12,8 @@ import control_db.queries as cq
 from tests.helpers import auth, make_admin, make_user, seed_archive_by_name
 from api.routes import alerts as alerts_route
 from utils.crypto import encrypt_secret
-from utils.worker_paths import heartbeat_path, user_dir
+from utils.media_catchup import CatchUp, write_marker
+from utils.worker_paths import heartbeat_path, media_catchup_path, user_dir
 
 URL = "/api/alerts"
 T = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
@@ -221,6 +222,53 @@ class TestNotes:
         token, _, archive = alice
         _flag_deleted_at(archive, 1, T)
         assert _get(client, token).json()["notes"] == []
+
+    @staticmethod
+    def _marker(uid, saved, missed, at):
+        tally = CatchUp(1)
+        tally.saved, tally.not_saved = saved, missed
+        write_marker(media_catchup_path(uid), tally, at)
+
+    def test_saved_waiting_files_are_a_note_with_counts_only(self, client, alice):
+        token, uid, _ = alice
+        self._marker(uid, 12, 0, T)
+        notes = _get(client, token, notes_since=(T - timedelta(hours=1)).isoformat()).json()["notes"]
+        assert [(n["kind"], n["count"], n["not_saved_count"]) for n in notes] == [("media_saved_all", 12, 0)]
+        assert notes[0]["chat_name"] is None and notes[0]["chat_id"] is None and notes[0]["message_id"] is None
+
+    def test_a_miss_makes_it_the_partial_kind(self, client, alice):
+        token, uid, _ = alice
+        self._marker(uid, 9, 3, T)
+        notes = _get(client, token, notes_since=(T - timedelta(hours=1)).isoformat()).json()["notes"]
+        assert [(n["kind"], n["count"], n["not_saved_count"]) for n in notes] == [("media_saved_partial", 9, 3)]
+
+    def test_an_older_marker_or_no_since_is_not_a_note(self, client, alice):
+        token, uid, _ = alice
+        self._marker(uid, 5, 0, T)
+        assert _get(client, token, notes_since=(T + timedelta(minutes=1)).isoformat()).json()["notes"] == []
+        assert _get(client, token).json()["notes"] == []
+
+    def test_another_accounts_marker_is_never_shown(self, client, admin, alice):
+        token, uid, _ = alice
+        bob_token, bob = make_user(client, admin, "bob")
+        self._marker(bob, 4, 0, T)
+        assert _get(client, token, notes_since=(T - timedelta(hours=1)).isoformat()).json()["notes"] == []
+
+    def test_the_note_id_is_stable_and_new_for_each_run(self, client, alice):
+        token, uid, _ = alice
+        since = (T - timedelta(hours=1)).isoformat()
+        self._marker(uid, 1, 0, T)
+        first = _get(client, token, notes_since=since).json()["notes"][0]["id"]
+        assert _get(client, token, notes_since=since).json()["notes"][0]["id"] == first
+        self._marker(uid, 2, 0, T + timedelta(minutes=5))
+        assert _get(client, token, notes_since=since).json()["notes"][0]["id"] != first
+
+    def test_a_damaged_marker_is_ignored(self, client, alice):
+        token, uid, _ = alice
+        path = media_catchup_path(uid)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{broken", encoding="utf-8")
+        assert _get(client, token, notes_since=(T - timedelta(hours=1)).isoformat()).json()["notes"] == []
 
     def test_a_deletion_points_at_the_chat_and_the_message_and_names_only_the_chat(self, client, alice):
         token, _, archive = alice

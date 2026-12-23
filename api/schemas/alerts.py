@@ -17,6 +17,8 @@ NoteKind = Literal[
     "admin_disk_full",
     "admin_login_throttled",
     "files_wiped",
+    "media_saved_all",
+    "media_saved_partial",
 ]
 
 
@@ -32,6 +34,9 @@ class NoteOut(BaseModel):
     `chat_name` is the person's own chat name, shown only to them: it is deliberately NOT meant for a push payload
     (a push service is a third party; see the Web Push step).
     "files_wiped" is the person's own note that the administrator removed their saved files (it names no one and no chat).
+    "media_saved_all" / "media_saved_partial": the archiver worked off the files that were waiting; `count` = saved, `not_saved_count` = refused or failed
+    (partial means at least one was not saved).
+    Counts only.
     `user_id` / `username` are set on admin notes, `count` is the number of messages a backfill saved or of blocked login attempts.
     """
 
@@ -44,6 +49,7 @@ class NoteOut(BaseModel):
     user_id: int | None = None
     username: str | None = None
     count: int | None = None
+    not_saved_count: int | None = None
 
 
 class AlertsOut(BaseModel):

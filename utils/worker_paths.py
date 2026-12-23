@@ -8,6 +8,7 @@ they coordinate through a few small files per account:
     <data_dir>/users/<user_id>/televault.heartbeat    written every few seconds by main.py while it is connected
     <data_dir>/users/<user_id>/backfill_status.json   written by backfill.py as it progresses
     <data_dir>/users/<user_id>/dialogs.json           the account's Telegram chat list, written by main.py (dialog_catalog.py) for the backfill's chat picker
+    <data_dir>/users/<user_id>/media_catchup.json     written by the archiver's media downloader when it has worked off the files that were waiting at start-up
 
 and, since media archiving, the account's downloaded files:
 
@@ -46,6 +47,11 @@ def backfill_status_path(user_id: int) -> Path:
 def dialogs_path(user_id: int) -> Path:
     """Chat-list snapshot of this account, written by its live archiver (dialog_catalog.py) and read by the API for the backfill's chat picker."""
     return user_dir(user_id) / "dialogs.json"
+
+
+def media_catchup_path(user_id: int) -> Path:
+    """Marker file left by the archiver's downloader when a backlog of waiting files has been worked off (utils/media_catchup.py); read by the API for the bell."""
+    return user_dir(user_id) / "media_catchup.json"
 
 
 def media_dir(user_id: int) -> Path:

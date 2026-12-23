@@ -440,3 +440,84 @@ class TestFinishMedia:
         q.finish_media(conn, stored, "stored", file_path="users/1/media/a", size_bytes=10)
         q.finish_media(conn, refused, "too_large")
         assert q.stored_media_bytes(conn) == 10
+
+
+class TestCatchUp:
+    """The bell's "waiting files got saved" marker: written when the backlog present at start-up is settled, and only then."""
+
+    @staticmethod
+    def marker():
+        from utils.media_catchup import read_marker
+
+        return read_marker(worker_paths.media_catchup_path(USER))
+
+    @staticmethod
+    def drive(client, stop_after, on_sleep=None):
+        sleeps: list[float] = []
+
+        async def sleep(seconds):
+            sleeps.append(seconds)
+            if on_sleep:
+                on_sleep(len(sleeps))
+            if len(sleeps) >= stop_after:
+                raise asyncio.CancelledError
+
+        with pytest.raises(asyncio.CancelledError):
+            asyncio.run(md.media_loop(client, USER, sleep=sleep))
+
+    def test_a_backlog_that_all_got_saved_leaves_a_clean_marker(self, conn, data_dir):
+        enqueue(conn, 5)
+        enqueue(conn, 6)
+        self.drive(FakeClient({5: telegram_message(file_media(VIDEO)), 6: telegram_message(file_media(VIDEO))}), stop_after=3)
+        marker = self.marker()
+        assert marker is not None and (marker["saved"], marker["not_saved"]) == (2, 0)
+
+    def test_a_refused_file_is_counted_as_not_saved(self, conn, data_dir):
+        enqueue(conn, 5)
+        enqueue(conn, 6, size=60 * MB)  # over the default 50 MB cap: refused from the recorded size
+        self.drive(FakeClient({5: telegram_message(file_media(VIDEO))}), stop_after=2)
+        marker = self.marker()
+        assert marker is not None and (marker["saved"], marker["not_saved"]) == (1, 1)
+
+    def test_no_marker_while_the_backlog_is_unfinished(self, conn, data_dir):
+        enqueue(conn, 5)
+        enqueue(conn, 6)
+        client = FakeClient({5: telegram_message(file_media(VIDEO)), 6: telegram_message(file_media(VIDEO))})
+        self.drive(client, stop_after=1)  # stops after the pause that follows the FIRST file
+        assert self.marker() is None
+
+    def test_files_that_arrive_after_start_up_never_ring_the_bell(self, conn, data_dir):
+        """Nothing waited at start, so nothing is tracked: a live photo is not a catch-up."""
+
+        def arrive(call):
+            if call == 1:
+                enqueue(conn, 5)
+
+        self.drive(FakeClient({5: telegram_message(file_media(VIDEO))}), stop_after=3, on_sleep=arrive)
+        assert row(conn, 1).status == "stored"
+        assert self.marker() is None
+
+    def test_a_backlog_stopped_mid_download_leaves_no_empty_claim(self, conn, data_dir):
+        """The only waiting file is switched off ("Stop saving") while it downloads: nothing was saved, nothing was missed, so no note."""
+        enqueue(conn, 5)
+        client = FakeClient({5: telegram_message(file_media(VIDEO))})
+        def stop_saving() -> None:
+            q.stop_pending_media(conn)
+
+        client.during_download = stop_saving
+        self.drive(client, stop_after=2)
+        assert self.marker() is None
+        q.save_media_policy(conn, list(q.MEDIA_KINDS))  # the archive database is shared by this module's tests
+
+    def test_a_file_recorded_after_start_up_is_not_part_of_the_report(self, conn, data_dir):
+        """Backlog = file 5. File 6 arrives while 5 downloads: the report is about 5 alone, so it says 1, not 2."""
+        enqueue(conn, 5)
+        client = FakeClient({5: telegram_message(file_media(VIDEO)), 6: telegram_message(file_media(VIDEO))})
+        def late_arrival() -> None:
+            if 6 not in client.requested:
+                enqueue(conn, 6)
+
+        client.during_download = late_arrival
+        self.drive(client, stop_after=4)
+        marker = self.marker()
+        assert marker is not None and (marker["saved"], marker["not_saved"]) == (1, 0)

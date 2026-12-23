@@ -35,10 +35,11 @@ from api.routes.telethon import _is_running
 from api.schemas import AlertsOut, NoteOut
 from config import settings
 from db.read_queries import count_deleted_since, get_media_usage, list_backfill_finished, list_deleted_notes, list_edit_notes
+from utils.media_catchup import read_marker
 from utils.security import DecodedAccessToken
 from utils.storage_usage import directory_bytes, storage_level
 from utils.validation import DATE_PARAM_MAX_LENGTH
-from utils.worker_paths import media_dir
+from utils.worker_paths import media_catchup_path, media_dir
 
 router = APIRouter(tags=["alerts"])
 
@@ -119,6 +120,19 @@ def get_alerts(
         # Written by the admin's wipe (api/routes/admin.py) into the audit log; the log is the only record, so a note can never claim a wipe that did not happen.
         for row in control_db.queries.list_media_files_wiped_since(control_conn, current["user_id"], notes_since_dt, EVENTS_PER_KIND):
             notes.append(NoteOut(id=f"wipe:{row['id']}", kind="files_wiped", at=row["at"]))
+    if notes_since_dt is not None:
+        marker = read_marker(media_catchup_path(current["user_id"]))
+        if marker is not None and marker["finished_at"] > notes_since_dt:
+            partial = marker["not_saved"] > 0
+            notes.append(
+                NoteOut(
+                    id=f"media:{marker['finished_at'].isoformat()}",
+                    kind="media_saved_partial" if partial else "media_saved_all",
+                    at=marker["finished_at"],
+                    count=marker["saved"],
+                    not_saved_count=marker["not_saved"],
+                )
+            )
     if current["is_admin"]:
         notes += _admin_notes(control_conn, current["user_id"], notes_since_dt, now)
     notes.sort(key=lambda n: n.at, reverse=True)

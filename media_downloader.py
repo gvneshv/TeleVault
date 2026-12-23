@@ -47,7 +47,8 @@ from config import settings
 from handlers.ingest_filter import is_self_destructing
 from handlers.media_filter import media_file_name, media_kind, media_size
 from utils.media_files import clean_file_name, sweep_orphans
-from utils.worker_paths import media_dir, media_relative_path
+from utils.media_catchup import CatchUp, write_marker
+from utils.worker_paths import media_catchup_path, media_dir, media_relative_path
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +65,7 @@ class Outcome(NamedTuple):
 
     status: str  # what was recorded in message_media.status
     used_telegram: bool  # whether Telegram was asked for anything - only then does the loop pause (refusals from the declared size cost nothing)
+    recorded: bool = True  # False when the row had changed meanwhile (message deleted, "Stop saving"): the outcome is then nobody's success or miss
 
 
 def refusal(size: int | None, stored_bytes: int, max_file_bytes: int, account_limit_bytes: int) -> str | None:
@@ -207,7 +209,40 @@ async def process_next(
         )
     else:
         logger.info("Media record %s: %s.", media_id, status)
-    return Outcome(status, used_telegram)
+    return Outcome(status, used_telegram, recorded)
+
+
+def _backlog_watermark() -> int | None:
+    """Blocking: the highest id of the files waiting right now (None = nothing waits)."""
+    with db.get_connection() as conn:
+        return queries.pending_media_watermark(conn)
+
+
+def _backlog_left(watermark: int) -> int:
+    """Blocking: how many files at or below the start-up watermark still wait."""
+    with db.get_connection() as conn:
+        return queries.pending_media_up_to(conn, watermark)
+
+
+async def _close_backlog_if_done(user_id: int, tally: CatchUp) -> bool:
+    """
+    True when the start-up backlog is settled (and the marker for the bell is written when anything was actually settled).
+    The queue is worked in id order, so nothing at or below the watermark waiting means the backlog is done.
+    A database hiccup answers False: the next pass asks again.
+    """
+    try:
+        left = await asyncio.to_thread(_backlog_left, tally.watermark)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        logger.error("Media backlog check skipped (%s).", type(exc).__name__)
+        return False
+    if left:
+        return False
+    if tally.worth_a_note:
+        await asyncio.to_thread(write_marker, media_catchup_path(user_id), tally)
+        logger.info("Waiting media worked off: %d saved, %d not saved.", tally.saved, tally.not_saved)
+    return True
 
 
 def _sweep_orphans(user_id: int) -> int:
@@ -244,6 +279,18 @@ async def media_loop(client: Any, user_id: int, *, account_limit_bytes: int | No
         raise
     except Exception as exc:
         logger.error("Media sweep skipped (%s).", type(exc).__name__)
+
+    # The backlog that is waiting right now is what the bell reports on when it has been worked off (utils/media_catchup.py).
+    # Nothing waiting = nothing to report, so live files arriving one by one never ring it.
+    tally: CatchUp | None = None
+    try:
+        watermark = await asyncio.to_thread(_backlog_watermark)
+        tally = CatchUp(watermark) if watermark is not None else None
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        logger.error("Media backlog snapshot skipped (%s).", type(exc).__name__)
+
     while True:
         try:
             outcome = await process_next(client, user_id, account_limit_bytes=account_limit_bytes)
@@ -258,6 +305,12 @@ async def media_loop(client: Any, user_id: int, *, account_limit_bytes: int | No
             logger.error("Media download pass skipped (%s).", type(exc).__name__)
             await sleep(IDLE_POLL_SECONDS)
             continue
+
+        if tally is not None:
+            if outcome is not None:
+                tally.record(outcome.status, outcome.recorded)
+            if await _close_backlog_if_done(user_id, tally):
+                tally = None
 
         if outcome is None:
             await sleep(IDLE_POLL_SECONDS)
