@@ -456,6 +456,8 @@ export const en = {
   "settings.filesProgress":
     "Saving files in the background. This page updates by itself about every 30 seconds.",
   "settings.filesLoaderLabel": "Saving files",
+  "settings.filesOrderNote":
+    "Files are saved in one queue for all chats, in the order TeleVault first recorded their messages - not chat by chat and not by message date. With waiting files in several chats, older files of one chat can come after newer files of another.",
   "settings.filesDone": "Finished: no file is waiting any more.",
   "settings.filesDoneRefused":
     "Finished: no file is waiting any more, but some could not be saved (see above).",
@@ -801,6 +803,11 @@ export const en = {
   "cv.deletedShort": "Deleted",
   "cv.editedCount": "{n} edited",
   "cv.deletedCount": "{n} deleted",
+  "cv.mediaCount": "{n} media",
+  "cv.unsavedMedia": "{n} unsaved media",
+  "cv.unsavedMediaRun": "{n} unsaved media. Run the archiver to save them.",
+  "cv.unsavedOrderTip":
+    "Files are saved in one queue for all your chats, in the order TeleVault first recorded their messages - not chat by chat and not by message date. With unsaved files in several chats, older files of one chat can come after newer files of another.",
   "cv.unreadCount": "Unread: {n}",
   "cv.messagesCount.one": "{n} message",
   "cv.messagesCount.other": "{n} messages",
@@ -1075,6 +1082,9 @@ export const en = {
     "{user} was temporarily blocked from logging in ({n} blocked attempts)",
   "notes.filesWiped":
     "The administrator removed your saved files to free disk space. Your messages are kept.",
+  "notes.mediaSavedAll": "The waiting files are saved: {n} in total",
+  "notes.mediaSavedPartial":
+    "The waiting files were processed: {n} saved, {missed} could not be saved. Open Files to see why.",
   "alerts.region": "Alerts",
   "alerts.stopped":
     "The archiver is stopped: new messages and deletions are not being saved.",

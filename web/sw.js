@@ -159,9 +159,13 @@
  * v92 (files wipe): changed js/lib/alerts.js (note "the administrator removed your files"),
  * js/lib/media-view.js and js/views/settings.js (the new "removed" file status) and i18n/{en,uk}.js;
  * the admin button itself is in js/views/admin.js, which is deliberately NOT precached.
+ * v93 (media reminder): changed js/views/chat-view.js (the header's "N media · N unsaved media" line),
+ * js/archiver-toggle.js (exports the archiver's state), js/lib/alerts.js (a hidden tab polls, so the tab-icon dot no longer waits for a click),
+ * js/views/settings.js, i18n/{en,uk}.js and css/base.css; js/views/admin.js and js/lib/admin-storage.js move the files-wipe button to the Storage card.
+ * v94 (saved-files notes): changed js/lib/alerts.js (two notes for "the waiting files were saved"), js/i18n/en.js, js/i18n/uk.js
  */
 
-const CACHE_NAME = "televault-shell-v92";
+const CACHE_NAME = "televault-shell-v94";
 const SHELL_FILES = [
   "/",
   "/index.html",
