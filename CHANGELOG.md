@@ -9,6 +9,21 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed - admin Storage card on a browser that kept an old file (2026-12-24)
+
+- **Symptom** (owner's report): the "Remove files" button showed in Admin -> Storage but a click did nothing, and the "Locked" badge in Storage changed only after a reload, while the Users section was fine. No error anywhere.
+- **Cause (my best explanation; I could not reproduce it with a fresh browser, where all of this works)**: the web server sent no `Cache-Control` header, so a browser may reuse a saved file for days without asking. `views/admin.js` and `lib/admin-storage.js` are loaded on demand and are not in the service worker's precache, so after an update a browser could run the NEW `admin-storage.js` (with the button) next to an OLD `admin.js` (no click handler, no Storage refresh). That matches both symptoms exactly.
+- **Fix**: every web file is now served with `Cache-Control: no-cache` ("ask first"; an unchanged file costs a tiny 304 answer). Takes effect for everything after one more reload.
+- **Also**: the Storage card no longer offers "Remove files" on an admin account (the caller's own or another admin's): the server always refused those with a 400, so the button could only fail. `AdminStorageUserOut.is_admin` is new.
+
+### Added - Web Push: "a message was deleted" notifications on your phone or browser (2026-12-24)
+
+- **What**: Settings -> Notifications turns notifications on for the device you are using. When messages are deleted in Telegram, that device gets one notification ("3 messages were deleted") even with TeleVault closed. Deleted messages only for now. The text is fixed words and a count - never a chat name, a username or message text - and it is end-to-end encrypted to the device, so Google / Mozilla / Apple only see that something was sent.
+- **How**: the API server runs a small loop (`api/push_dispatcher.py`, every `PUSH_POLL_SECONDS`, default 15, `0` = off) that counts deletions newer than each device's own cursor and sends one push per device. The cursor moves before sending (compare-and-set), so a deletion is announced at most once; a device whose push service answers 404/410 is forgotten. Switching a device on never replays history. The server's key (`DATA_DIR/vapid_private.pem`) is created on first use. New table `push_subscriptions` (**control database migration `a2c7e9b4d160`: run `alembic -c alembic_control.ini upgrade head`**; until then the card answers 503 `control_database_not_migrated`, the loop skips quietly). Keys of each device are Fernet-encrypted at rest. New routes: `GET /api/push/key`, `POST` / `DELETE /api/push/subscriptions`, `POST /api/push/test`. New dependency `pywebpush` (pinned in `constraints.txt`); new settings `PUSH_POLL_SECONDS`, `VAPID_CONTACT`.
+- **Security**: the server posts to an address the browser supplies, so only the push services of Google, Mozilla, Apple and Microsoft are accepted (`utils/push_endpoints.py`; https, port 443, no credentials in the URL). At most 10 devices per account; the test button is rate-limited.
+- **Needs a secure page**: https or `http://localhost`. Over plain `http://<ip>` the card says so; an iPhone also needs the app on the Home Screen (iOS 16.4+). The service worker (`web/sw.js`, cache v95) shows the notification and opens the chat list when it is tapped.
+- **Not done on purpose**: edits, backfill and other bell events do not push; no pushes while the API server is stopped (it catches up afterwards).
+
 ### Added - bell notes when the waiting files get saved (2026-12-23)
 
 - **What**: when the archiver works off the files that were waiting for it, the bell says so. Everything saved: "The waiting files are saved: N in total" (leads to the chat list, nothing to check). Some files could not be saved (too big, no room, gone from Telegram): "... N saved, M could not be saved. Open Files to see why." (leads to Settings -> Files). The notes carry counts only - no chat, file or message words - so they are safe for the Web Push step.

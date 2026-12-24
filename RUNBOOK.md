@@ -194,6 +194,17 @@ corrupted they exit with a message; sign in again under Settings -> Telegram set
 
 **A real, enforced share of the disk** (so other sites cannot eat into it, and TeleVault cannot eat into theirs) is an operating-system job, not an application one. The usual ways, from simplest: a separate disk or partition for TeleVault (mounted somewhere like `/srv/televault`, with `DATA_DIR` and the Postgres data volume on it); a logical volume (LVM) of a fixed size; or file-system quotas. Whichever you use, the Whole disk bar then measures exactly that share, because the card asks about the disk `DATA_DIR` lives on. Plan the Postgres volume too: the compose file keeps it in a Docker volume under Docker's own data directory, which may be a different disk from `DATA_DIR`. These commands are distribution-specific and were not rehearsed here; check your system's documentation before partitioning anything.
 
+### Push notifications (Settings → Notifications)
+
+A browser or phone can be told "N messages were deleted" even when TeleVault is closed. What you need to know as the person running the server:
+
+- **Update first.** The feature stores each device in a new control-database table: after updating the code run `alembic -c alembic_control.ini upgrade head`. Until then the card answers that the database needs updating and nothing else changes. Also `pip install -r requirements.txt` (new package `pywebpush`).
+- **How it works.** The API server (not the archiver) checks every `PUSH_POLL_SECONDS` (default 15, `0` = off) for deletions newer than what each device was last told, and sends one notification per device through the browser vendor's push service (Google, Mozilla or Apple). The text says how many, never which chat or what was in it, and it is encrypted so the push service cannot read it. If the API is stopped, nothing is lost for good: the next round catches up (a notification the push service refused is not retried; the bell still lists the deletion).
+- **HTTPS.** Browsers offer notifications only on a secure page: `https://` or `http://localhost`. Over plain `http://<server-ip>` the card says so and stays off. On an iPhone or iPad the app must also be added to the Home Screen (iOS 16.4 or later). Plan this together with the HTTPS step of the deployment.
+- **The key file.** The first time anyone opens the card the server creates `DATA_DIR/vapid_private.pem` (owner-only permissions). **Back it up with the rest of `DATA_DIR`.** If it is lost a new one is created and every device must switch notifications on again; nothing else is affected.
+- **`VAPID_CONTACT`** (`.env`, optional): a `mailto:` or `https:` address for the push services to reach you. The placeholder default works with the services I know of, but I have not tested it against all of them: set your own.
+- **Limits.** At most 10 devices per account. Only the push services of Google, Mozilla, Apple and Microsoft are accepted as destinations (the server posts to the address a browser supplies, so anything else is refused to keep the server from being used to reach internal addresses).
+
 ## 4. Recovery with `scripts/manage_admin.py`
 
 Run on the server by someone who already has database access. Never reachable over HTTP. Passwords are always prompted
