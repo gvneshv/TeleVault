@@ -26,9 +26,10 @@ globalThis.document = { addEventListener() {}, dispatchEvent() {}, documentEleme
 const { renderStorageBody, usageLevel, percentOf } = await import("%(web)s/lib/admin-storage.js");
 const GIB = 1024 ** 3;
 const users = [
-  { id: 2, username: "over<b>", is_locked: false, has_archive: true, files_bytes: 11e9, database_bytes: 50e6, limit_bytes: 10 * GIB, limit_is_custom: false, files_percent: 110 },
-  { id: 3, username: "near", is_locked: true, has_archive: false, files_bytes: 8.5e9, database_bytes: null, limit_bytes: 10 * GIB, limit_is_custom: true, files_percent: 85 },
-  { id: 4, username: "fine", is_locked: false, has_archive: true, files_bytes: 1e9, database_bytes: 1e6, limit_bytes: 10 * GIB, limit_is_custom: false, files_percent: 10 },
+  { id: 2, username: "over<b>", is_locked: false, is_admin: false, has_archive: true, files_bytes: 11e9, database_bytes: 50e6, limit_bytes: 10 * GIB, limit_is_custom: false, files_percent: 110 },
+  { id: 3, username: "near", is_locked: true, is_admin: false, has_archive: false, files_bytes: 8.5e9, database_bytes: null, limit_bytes: 10 * GIB, limit_is_custom: true, files_percent: 85 },
+  { id: 5, username: "boss", is_locked: false, is_admin: true, has_archive: true, files_bytes: 2e9, database_bytes: 2e6, limit_bytes: 10 * GIB, limit_is_custom: false, files_percent: 20 },
+  { id: 4, username: "fine", is_locked: false, is_admin: false, has_archive: true, files_bytes: 1e9, database_bytes: 1e6, limit_bytes: 10 * GIB, limit_is_custom: false, files_percent: 10 },
 ];
 const server = { total_bytes: 100e9, used_bytes: 91e9, free_bytes: 9e9, accounts_files_bytes: 12e9, databases_bytes: 1e9, budget_bytes: null };
 const data = { server, default_limit_bytes: 10 * GIB, users };
@@ -95,7 +96,7 @@ def test_an_account_without_an_archive_says_so_and_a_locked_one_is_marked(out):
 
 def test_every_row_offers_to_change_the_limit_and_a_custom_one_is_badged(out):
     accounts = out["english"].split("Accounts, biggest first")[1]
-    assert accounts.count("data-limit-edit=") == 3
+    assert accounts.count("data-limit-edit=") == 4
     assert accounts.count("Custom limit") == 1
 
 
@@ -148,8 +149,15 @@ def test_the_editor_bounds_match_the_servers():
 
 def test_only_accounts_with_an_archive_offer_removing_files(out):
     accounts = out["english"].split("Accounts, biggest first")[1]
-    assert accounts.count("data-wipe-files=") == 2  # "near" has no archive, so it has nothing to remove
+    assert accounts.count("data-wipe-files=") == 2  # "near" has no archive and "boss" is an admin: neither is offered the button
     assert 'data-wipe-files="3"' not in accounts and 'data-wipe-files="2"' in accounts and 'data-wipe-files="4"' in accounts
+
+
+def test_an_admin_account_never_gets_the_wipe_button(out):
+    """The server refuses it (400) for the caller's own account and for other admins, so a button there did nothing useful."""
+    rows = out["english"].split('<li class="admin-storage-row ')
+    boss = next(chunk for chunk in rows if ">boss<" in chunk)
+    assert "data-wipe-files" not in boss and "data-limit-edit" in boss, "the limit can still be changed"
 
 
 def test_the_wipe_button_carries_the_escaped_username_for_the_typed_confirmation(out):

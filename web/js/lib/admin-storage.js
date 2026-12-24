@@ -144,11 +144,13 @@ function renderUserRow(user, ui) {
   const control = editing
     ? renderLimitEditor(user, ui.busyId === user.id)
     : `<button type="button" class="modal__btn" data-limit-edit="${user.id}">${t("admin.limitChange")}</button>`;
-  // "Remove files" (POST /api/admin/users/{id}/wipe-files): only for an account that has an archive.
+  // "Remove files" (POST /api/admin/users/{id}/wipe-files): only for an account that has an archive and is not an admin (the server refuses admins,
+  // including the caller's own account, with a 400 - a button there could only fail).
   // Its typed confirmation lives in views/admin.js.
-  const wipe = user.has_archive
-    ? `<button type="button" class="modal__btn" data-wipe-files="${user.id}" data-username="${escapeHtml(user.username)}" ${ui.wipeBusyId === user.id ? "disabled" : ""}>${t("admin.wipeFilesButton")}</button>`
-    : "";
+  const wipe =
+    user.has_archive && !user.is_admin
+      ? `<button type="button" class="modal__btn" data-wipe-files="${user.id}" data-username="${escapeHtml(user.username)}" ${ui.wipeBusyId === user.id ? "disabled" : ""}>${t("admin.wipeFilesButton")}</button>`
+      : "";
   return `
     <li class="admin-storage-row admin-storage-row--${level}">
       <div class="admin-user-row__top"><span class="admin-user-row__name">${escapeHtml(user.username)}</span>${locked}${custom}</div>

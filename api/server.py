@@ -19,6 +19,8 @@ On VPS (via systemd):
     Nginx proxies /api/* to this process; /web/* is served directly by Nginx.
 """
 
+import asyncio
+import contextlib
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -31,12 +33,13 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import control_db
 import db
+from api import push_dispatcher
 from api.dependencies import require_admin
 from config import APP_VERSION, settings
 from control_db import queries as cq
 from utils.logging_setup import setup_logging
 
-from .routes import alerts, auth, chats, messages, deleted, stats, health, backfill, media, telethon, telegram, telegram_sessions, archive, ingest, auto_read, senders, admin
+from .routes import alerts, auth, chats, messages, deleted, stats, health, backfill, media, telethon, telegram, telegram_sessions, archive, ingest, auto_read, senders, admin, push
 
 logger = logging.getLogger(__name__)
 
@@ -128,7 +131,14 @@ async def lifespan(app: FastAPI):
         control_db.close_db()
         db.close_server()
         raise
+    push_task = None
+    if settings.push_poll_seconds > 0:
+        push_task = asyncio.create_task(push_dispatcher.run_forever(settings.push_poll_seconds))
     yield
+    if push_task is not None:
+        push_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await push_task
     control_db.close_db()
     db.close_tenant_engines()
     db.close_server()
@@ -232,6 +242,7 @@ async def database_not_migrated(request: Request, exc: ProgrammingError) -> JSON
 app.include_router(auth.router,      prefix="/api")
 app.include_router(health.router,    prefix="/api")
 app.include_router(alerts.router,    prefix="/api")
+app.include_router(push.router,      prefix="/api")
 app.include_router(chats.router,     prefix="/api")
 app.include_router(messages.router,  prefix="/api")
 app.include_router(deleted.router,   prefix="/api")
@@ -305,7 +316,16 @@ class _WebStaticFiles(StaticFiles):
         url_style = path.replace("\\", "/")  # compare on a copy; the original goes to StaticFiles untouched
         if url_style == "api" or url_style.startswith("api/"):
             raise StarletteHTTPException(status_code=404)
-        return await super().get_response(path, scope)
+        response = await super().get_response(path, scope)
+        # Without a Cache-Control header a browser may reuse a file it saved earlier for days
+        # ("heuristic freshness", a fraction of the file's age) WITHOUT asking the server.
+        # The admin page's modules (views/admin.js, lib/admin-storage.js) are loaded on demand and are not in the service worker's precache,
+        # so after an update a browser could run a new admin-storage.js together with an OLD admin.js: a new button whose click handler does not exist yet,
+        # and a Storage card that never refreshes - with no error anywhere.
+        # "no-cache" does not mean "do not store": it means "ask first".
+        # The answer is a tiny 304 (ETag / Last-Modified) when nothing changed.
+        response.headers["Cache-Control"] = "no-cache"
+        return response
 
 
 if _WEB_DIR.exists():

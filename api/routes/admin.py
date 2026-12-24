@@ -118,6 +118,7 @@ def storage_overview(control_conn: Connection = Depends(get_control_db)) -> Admi
                 id=row["id"],
                 username=row["username"],
                 is_locked=row["is_locked"],
+                is_admin=row["is_admin"],
                 files_bytes=files,
                 has_archive=row["archive_db_ref"] is not None,
                 database_bytes=db_bytes,

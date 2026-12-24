@@ -87,6 +87,8 @@ class AdminStorageUserOut(BaseModel):
     """One account's row in GET /admin/storage: byte counts only, never a name of a chat, a file or a message.
 
     `has_archive`: whether the account has an archive at all; the Storage card offers "Remove files" only for those (`database_bytes` can also be None when an archive just cannot be measured).
+    `is_admin`: an admin account (the caller's own, or another admin's) is never offered "Remove files":
+    the server refuses it with 400 (owners clear their own files in Settings -> Files), so a button there could only fail.
     `files_bytes`: what the account's downloaded files take on disk.
     `database_bytes`: the size of its archive database (messages, edit history ...); None when the account has no archive or it cannot be measured right now.
     `limit_bytes` is the same for every account today (MEDIA_ACCOUNT_LIMIT_GB);
@@ -96,6 +98,7 @@ class AdminStorageUserOut(BaseModel):
     id: int
     username: str
     is_locked: bool
+    is_admin: bool
     has_archive: bool
     files_bytes: int
     database_bytes: int | None

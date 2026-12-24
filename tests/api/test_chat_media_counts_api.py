@@ -110,3 +110,4 @@ def test_the_storage_card_says_which_accounts_have_an_archive(client, admin, con
     make_user(client, admin, "bob")  # no archive provisioned
     rows = {u["username"]: u for u in client.get("/api/admin/storage", headers=auth(admin)).json()["users"]}
     assert rows["alice"]["has_archive"] is True and rows["bob"]["has_archive"] is False
+    assert rows["alice"]["is_admin"] is False and rows["admin"]["is_admin"] is True
