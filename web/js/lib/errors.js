@@ -68,6 +68,14 @@ const ERROR_REASON_KEYS = {
   display_names_full: "error.displayNamesFull",
   message_not_found: "error.messageNotFound", // chat view: a link to a message that is not (or no longer) in that chat
 
+  // Web Push (api/routes/push.py)
+  control_database_not_migrated: "error.controlNotMigrated",
+  push_endpoint_not_allowed: "error.pushEndpointNotAllowed",
+  too_many_push_devices: "error.tooManyPushDevices",
+  push_device_unknown: "error.pushDeviceUnknown",
+  push_test_too_soon: "error.pushTestTooSoon",
+  push_key_unavailable: "error.pushKeyUnavailable",
+
   // Auto-read (api/routes/auto_read.py)
   terms_required: "error.autoReadTermsRequired",
   chat_list_unavailable: "error.autoReadChatListUnavailable",

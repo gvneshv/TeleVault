@@ -66,6 +66,14 @@ import {
   wireChatPicker,
 } from "../lib/chat-picker.js";
 import { clearButtonHtml } from "../lib/search-clear.js";
+import {
+  PushError,
+  disablePush,
+  enablePush,
+  readPushState,
+  resyncPush,
+  sendTestPush,
+} from "../lib/push.js";
 
 const settingsViewState = {
   initialized: false,
@@ -161,6 +169,16 @@ const settingsViewState = {
     error: null,
     // {href, label} when the error is one the person can fix themselves (no archive database yet / not migrated), else null.
     fix: null,
+  },
+  // Web Push for THIS device (see renderPushCard and lib/push.js).
+  push: {
+    // "loading" until the browser has been asked, then a lib/push.js status: "on" | "off" | "blocked" | "unsupported" | "insecure" | "ios_install".
+    status: "loading",
+    // "enable" | "disable" | "test" while a request runs, else null.
+    busy: null,
+    // A one-line result of the last action: "denied" | "testSent" | "testNotSent", or null.
+    notice: null,
+    error: null,
   },
   files: {
     // null = not loaded (yet, or the load failed - see `error`),
@@ -510,6 +528,18 @@ const SHEETS = {
         .replace("{total}", String(FILE_KINDS.length));
     },
   },
+  notifications: {
+    title: "settings.pushTitle",
+    render: () => renderPushCard(),
+    attach: (root) => attachPushHandlers(root),
+    summary: () => {
+      const status = settingsViewState.push.status;
+      if (status === "loading") return "";
+      return t(
+        status === "on" ? "settings.tilePushOn" : "settings.tilePushOff",
+      );
+    },
+  },
   autoread: {
     title: "settings.autoReadTitle",
     render: () => renderAutoReadCard(),
@@ -545,6 +575,7 @@ const SETTINGS_GROUPS = [
     tiles: ["connection", "devices", "autoread"],
   },
   { title: "settings.groupArchived", tiles: ["blocklist", "ignore", "files"] },
+  { title: "settings.groupNotifications", tiles: ["notifications"] },
   { title: "settings.groupStorage", tiles: ["retention", "data"] },
 ];
 
@@ -678,6 +709,10 @@ function openSheet(root, key) {
   }
   renderRoot(root);
   if (key === "autoread") loadAutoRead(root);
+  if (key === "notifications") {
+    // Housekeeping first (heals a device the server dropped, carries a changed app language over), then read what the browser says.
+    resyncPush(getCurrentLang()).then(() => loadPush(root));
+  }
 }
 
 /**
@@ -2400,6 +2435,122 @@ function attachFilesHandlers(root) {
   });
 }
 
+/** Ask the browser where this device stands (permission, subscription).
+ *  Never throws. */
+async function loadPush(root) {
+  settingsViewState.push.status = (await readPushState()).status;
+  renderRoot(root);
+}
+
+const PUSH_HELP_KEYS = {
+  blocked: "settings.pushBlocked",
+  insecure: "settings.pushInsecure",
+  ios_install: "settings.pushIosInstall",
+  unsupported: "settings.pushUnsupported",
+};
+
+/** The text for a failed push action: the server's own reason when it gave one, else a generic line. */
+function pushErrorText(err) {
+  if (err instanceof PushError) {
+    if (err.code === "permission_denied") return null; // shown as a notice, not an error
+    return describeError(err.detail);
+  }
+  return t("common.error");
+}
+
+/**
+ * Settings -> Notifications: Web Push for the browser you are looking at (the card says so).
+ * Per device on purpose: a phone and a laptop are switched on separately, and the browser decides - not the server - whether this one can.
+ * Unsupported/blocked states are explained instead of hiding the card, because "where did the setting go" is a worse answer than "iPhone needs the Home Screen app".
+ */
+function renderPushCard() {
+  const s = settingsViewState.push;
+  const busy = s.busy !== null;
+  const error = s.error
+    ? `<p class="settings-error" role="alert">${escapeHtml(s.error)}</p>`
+    : "";
+  const notice = s.notice
+    ? `<p class="settings-help" role="status">${t({ denied: "settings.pushDenied", testSent: "settings.pushTestSent", testNotSent: "settings.pushTestNotSent" }[s.notice])}</p>`
+    : "";
+  const intro = `<p class="settings-help">${t("settings.pushIntro")}</p><p class="settings-help">${t("settings.pushDelay")}</p>`;
+  const privacy = `<p class="settings-help">${t("settings.pushPrivacy")}</p>`;
+
+  if (s.status === "loading")
+    return `<p class="settings-help">${t("common.loading")}</p>`;
+  if (PUSH_HELP_KEYS[s.status]) {
+    return `${intro}<p class="settings-help" role="status"><strong>${t(PUSH_HELP_KEYS[s.status])}</strong></p>${error}`;
+  }
+  if (s.status === "on") {
+    return `
+      ${intro}
+      <p class="retention-status"><strong>${t("settings.pushOn")}</strong></p>
+      ${privacy}
+      ${notice}${error}
+      <div class="settings-actions">
+        <button type="button" id="push-test" class="modal__btn" ${busy ? "disabled" : ""}>${t("settings.pushTest")}</button>
+        <button type="button" id="push-disable" class="modal__btn modal__btn--danger" ${busy ? "disabled" : ""}>${t("settings.pushDisable")}</button>
+      </div>`;
+  }
+  return `
+    ${intro}
+    <p class="retention-status"><strong>${t("settings.pushOff")}</strong></p>
+    ${privacy}
+    ${notice}${error}
+    <div class="settings-actions">
+      <button type="button" id="push-enable" class="modal__btn modal__btn--primary" ${busy ? "disabled" : ""}>${t("settings.pushEnable")}</button>
+    </div>`;
+}
+
+function attachPushHandlers(root) {
+  const s = settingsViewState.push;
+  document
+    .getElementById("push-enable")
+    ?.addEventListener("click", async () => {
+      if (s.busy) return;
+      s.busy = "enable";
+      s.error = null;
+      s.notice = null;
+      // No await before enablePush(): the browser shows its permission prompt only for a call made straight from the click.
+      const done = enablePush(getCurrentLang());
+      renderRoot(root);
+      try {
+        await done;
+      } catch (err) {
+        const text = pushErrorText(err);
+        if (text === null) s.notice = "denied";
+        else s.error = text;
+      }
+      s.busy = null;
+      await loadPush(root);
+    });
+  document
+    .getElementById("push-disable")
+    ?.addEventListener("click", async () => {
+      if (s.busy) return;
+      s.busy = "disable";
+      s.error = null;
+      s.notice = null;
+      renderRoot(root);
+      await disablePush();
+      s.busy = null;
+      await loadPush(root);
+    });
+  document.getElementById("push-test")?.addEventListener("click", async () => {
+    if (s.busy) return;
+    s.busy = "test";
+    s.error = null;
+    s.notice = null;
+    renderRoot(root);
+    try {
+      s.notice = (await sendTestPush()) ? "testSent" : "testNotSent";
+    } catch (err) {
+      s.error = pushErrorText(err);
+    }
+    s.busy = null;
+    await loadPush(root);
+  });
+}
+
 function initSettingsView() {
   const root = document.getElementById("settings-root");
   if (!root) return;
@@ -2413,6 +2564,7 @@ function initSettingsView() {
   loadIgnoreRules(root);
   loadRetention(root);
   loadFiles(root);
+  loadPush(root);
   // Keep the file counts moving without a page refresh.
   // Nothing runs while the tab is hidden or another tab is open, and a request of the card's own (save, retry, stop) is never overlapped.
   setInterval(() => {

@@ -427,6 +427,42 @@ export const en = {
     "Turned off. Nothing more will be deleted automatically.",
   "settings.retentionOutdated":
     "The archive changed: now {actual} messages would be deleted, more than you confirmed. Preview again.",
+  "settings.groupNotifications": "Notifications",
+  "settings.pushTitle": "Notifications on this device",
+  "settings.tilePushOn": "On for this device",
+  "settings.tilePushOff": "Off",
+  "settings.pushIntro":
+    "Get a notification on this device when an archived message is deleted. It tells you how many were deleted, never which chat or what they said.",
+  "settings.pushDelay": "It usually arrives within a minute of the deletion.",
+  "settings.pushPrivacy":
+    "The notification travels through your browser's push service (Google, Mozilla or Apple). It is encrypted, so that service only sees that something was sent.",
+  "settings.pushOn": "Notifications are on for this device.",
+  "settings.pushOff": "Notifications are off for this device.",
+  "settings.pushEnable": "Turn on",
+  "settings.pushDisable": "Turn off",
+  "settings.pushTest": "Send a test",
+  "settings.pushTestSent": "Test sent. It should appear in a moment.",
+  "settings.pushTestNotSent":
+    "The push service did not accept the test. Try again in a minute.",
+  "settings.pushDenied": "Permission was not given, so notifications stay off.",
+  "settings.pushBlocked":
+    "This browser is blocking notifications for TeleVault. Allow them in the browser's site settings, then come back.",
+  "settings.pushInsecure":
+    "Notifications need a secure page: open TeleVault over https (or at http://localhost).",
+  "settings.pushIosInstall":
+    "On iPhone and iPad, first add TeleVault to the Home Screen (Share, then Add to Home Screen) and open it from there. Needs iOS 16.4 or later.",
+  "settings.pushUnsupported": "This browser does not support notifications.",
+  "error.controlNotMigrated":
+    "The server's account database needs updating first. Ask the administrator to run the control-database migration.",
+  "error.pushEndpointNotAllowed":
+    "This browser's push service is not supported.",
+  "error.tooManyPushDevices":
+    "Too many devices have notifications on. Turn one off first.",
+  "error.pushDeviceUnknown":
+    "This device is not registered. Turn notifications off and on again.",
+  "error.pushTestTooSoon": "Wait a few seconds before the next test.",
+  "error.pushKeyUnavailable":
+    "The server cannot create its notification key. Tell the administrator.",
   "settings.filesTitle": "Files",
   "settings.filesIntro":
     'Which kinds of files are saved on this server\'s disk - for new messages and for every backfill. A kind you switch off is still noted in the chat ("Photo") but its file is not downloaded. Switching a kind back on also downloads the files that were held back. Files already saved are never deleted by this.',

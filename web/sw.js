@@ -163,9 +163,11 @@
  * js/archiver-toggle.js (exports the archiver's state), js/lib/alerts.js (a hidden tab polls, so the tab-icon dot no longer waits for a click),
  * js/views/settings.js, i18n/{en,uk}.js and css/base.css; js/views/admin.js and js/lib/admin-storage.js move the files-wipe button to the Storage card.
  * v94 (saved-files notes): changed js/lib/alerts.js (two notes for "the waiting files were saved"), js/i18n/en.js, js/i18n/uk.js
+ * v95 (web push): ADDED js/lib/push.js (in SHELL_FILES); the push and notificationclick handlers below;
+ * changed js/views/settings.js (Settings -> Notifications), js/lib/errors.js, js/i18n/{en,uk}.js
  */
 
-const CACHE_NAME = "televault-shell-v94";
+const CACHE_NAME = "televault-shell-v95";
 const SHELL_FILES = [
   "/",
   "/index.html",
@@ -211,6 +213,7 @@ const SHELL_FILES = [
   "/js/lib/guide-content.js",
   "/js/lib/search-clear.js",
   "/js/lib/alerts.js",
+  "/js/lib/push.js",
   "/js/lib/edit-time.js",
   "/js/views/telegram-setup.js",
   "/js/views/login.js",
@@ -267,6 +270,69 @@ self.addEventListener("fetch", (event) => {
       .catch((err) => {
         console.warn(`[sw] fetch failed for ${event.request.url}:`, err);
         throw err;
+      }),
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Web Push (api/push_dispatcher.py sends, js/lib/push.js subscribes)
+// ---------------------------------------------------------------------------
+
+/**
+ * Where a tapped notification leads.
+ * Only a path of THIS site is followed: the payload is ours, but the handler does not trust it to stay that way
+ * (a "//host" or "https://host" value would otherwise open another site from a TeleVault notification).
+ */
+function safeNotificationUrl(value) {
+  return typeof value === "string" &&
+    value.startsWith("/") &&
+    !value.startsWith("//")
+    ? value
+    : "/";
+}
+
+// A push must always end in a visible notification (browsers penalise or replace a silent one), so a payload that is missing or unreadable still shows the app's name.
+// The payload is fixed text and a count written by the server - never a chat name or message text (api/push_dispatcher.py).
+self.addEventListener("push", (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = {};
+  }
+  const title =
+    typeof data.title === "string" && data.title ? data.title : "TeleVault";
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body: typeof data.body === "string" ? data.body : "",
+      icon: "/icons/icon-192.png",
+      // One notification per kind: a newer "N messages were deleted" replaces the older one instead of stacking, and still alerts (renotify).
+      tag: typeof data.tag === "string" && data.tag ? data.tag : "televault",
+      renotify: true,
+      data: { url: safeNotificationUrl(data.url) },
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = safeNotificationUrl(
+    event.notification.data && event.notification.data.url,
+  );
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: "window", includeUncontrolled: true })
+      .then(async (windows) => {
+        // An open TeleVault window is reused (focus, then point it at the chat list); otherwise a new one is opened.
+        for (const client of windows) {
+          if (new URL(client.url).origin === self.location.origin) {
+            await client.focus();
+            if ("navigate" in client)
+              await client.navigate(url).catch(() => {});
+            return;
+          }
+        }
+        await self.clients.openWindow(url);
       }),
   );
 });
