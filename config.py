@@ -195,6 +195,14 @@ class Settings:
     # It exists because the server may also host other things, and the disk's own "used" number counts all of them.
     storage_budget_bytes: int
 
+    # --- Web Push (api/push_dispatcher.py) ---
+    # How often the API server looks for newly deleted messages to push to subscribed devices, in seconds; 0 switches the pushing off.
+    # The check is one cheap indexed query per subscribed device, so the default is short: a deletion reaches the phone within about this time.
+    push_poll_seconds: int
+    # The contact the push services may use to reach whoever runs this server (the VAPID "sub" claim). Must be a mailto: or https: URL.
+    # The placeholder works with the push services I know of, but set your own address: if a push service ever misbehaves, this is who it would write to.
+    vapid_contact: str
+
     # --- Backfill cooldown (api/routes/backfill.py, backfill.py) ---
     # After a backfill COMPLETES, no new one may start for this many seconds - for every backfill of the account, whatever chat it covers.
     # Reading history in bulk is what Telegram's flood limits exist for, and its API terms hold the shared api_id responsible for abuse.
@@ -253,6 +261,8 @@ def _load() -> Settings:
         media_max_file_bytes=   _positive_int("MEDIA_MAX_FILE_MB", 50) * 1024 * 1024,
         media_account_limit_bytes=_positive_int("MEDIA_ACCOUNT_LIMIT_GB", 10) * 1024 * 1024 * 1024,
         storage_budget_bytes=   _bounded_int("STORAGE_BUDGET_GB", 0, 0, 1_000_000) * 1024 * 1024 * 1024,
+        push_poll_seconds=      _bounded_int("PUSH_POLL_SECONDS", 15, 0, 3600),
+        vapid_contact=          os.getenv("VAPID_CONTACT", "").strip() or "mailto:televault@example.com",
         backfill_cooldown_seconds=_bounded_int("BACKFILL_COOLDOWN_HOURS", 24, 0, 168) * 3600,
         telegram_device_model=  _optional("TELEGRAM_DEVICE_MODEL", "TeleVault Server"),
         telegram_system_version=_optional("TELEGRAM_SYSTEM_VERSION", _default_system_version()),

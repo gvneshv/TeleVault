@@ -69,6 +69,8 @@ os.environ.update(
         "ENABLE_API_DOCS": "false",
         # Many tests run two backfills back to back; the cooldown has its own tests, which switch it on explicitly.
         "BACKFILL_COOLDOWN_HOURS": "0",
+        # The push loop is started by the app's lifespan; tests call api.push_dispatcher.dispatch_once() themselves instead of racing a timer.
+        "PUSH_POLL_SECONDS": "0",
     }
 )
 

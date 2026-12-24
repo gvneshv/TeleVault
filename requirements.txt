@@ -22,3 +22,6 @@ pyjwt>=2.8           # JWT access/refresh token issuing and verification
 
 # --- Telegram QR-code login (see utils/qr.py) ---
 qrcode>=8.0          # pure-Python QR encoder; SVG output needs no Pillow
+
+# --- Web Push notifications (api/push_dispatcher.py, utils/push_keys.py) ---
+pywebpush>=2.0       # signs (VAPID) and encrypts (RFC 8291) the push messages; pulls in py-vapid and http-ece

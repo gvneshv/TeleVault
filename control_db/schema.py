@@ -200,3 +200,31 @@ auth_audit_log = Table(
     Index("idx_auth_audit_log_user_id", "user_id"),
     Index("idx_auth_audit_log_created_at", "created_at"),
 )
+
+
+# ---------------------------------------------------------------------------
+# push_subscriptions
+# ---------------------------------------------------------------------------
+# One row per browser/device that switched Web Push on (api/routes/push.py); the pushing itself is api/push_dispatcher.py.
+# endpoint: the vendor push service's address for that browser (checked against an allowlist, utils/push_endpoints.py).
+# UNIQUE: one browser is one row; if another account switches notifications on in the same browser the row changes hands (and its cursor restarts).
+# p256dh / auth: the browser's two message-encryption keys, Fernet-encrypted at rest like the Telegram credentials (utils/crypto.py).
+# lang: "en" | "uk", the app language when the device subscribed -
+# the pushed text is written server-side because a phone's service worker has no access to the app's language setting.
+# cursor_at: "deletions flagged up to this moment were already pushed to this device".
+# New devices start at their subscribe time, so switching notifications on never replays history.
+# Moved forward with a compare-and-set before sending, so two processes can never push the same deletion twice.
+push_subscriptions = Table(
+    "push_subscriptions",
+    metadata,
+    Column("id", BigInteger, Identity(), primary_key=True),
+    Column("user_id", BigInteger, ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+    Column("endpoint", Text, nullable=False, unique=True),
+    Column("p256dh", Text, nullable=False),
+    Column("auth", Text, nullable=False),
+    Column("lang", Text, nullable=False, server_default=text("'en'")),
+    Column("cursor_at", TIMESTAMP(timezone=True), nullable=False),
+    Column("created_at", TIMESTAMP(timezone=True), nullable=False, server_default=func.now()),
+    Column("last_pushed_at", TIMESTAMP(timezone=True)),
+    Index("ix_push_subscriptions_user_id", "user_id"),
+)

@@ -31,6 +31,8 @@ from typing import Any
 from sqlalchemy import text as sql_text
 from sqlalchemy.engine import Connection
 
+from utils.crypto import decrypt_secret, encrypt_secret
+
 logger = logging.getLogger(__name__)
 
 
@@ -1130,3 +1132,142 @@ def list_login_throttled_since(conn: Connection, since: Any) -> list[dict[str, A
         {"since": since},
     ).mappings().all()
     return [dict(r) for r in rows]
+
+
+# ---------------------------------------------------------------------------
+# Web Push subscriptions (api/routes/push.py, api/push_dispatcher.py)
+# ---------------------------------------------------------------------------
+
+MAX_PUSH_DEVICES_PER_USER = 10
+
+
+def push_table_ready(conn: Connection) -> bool:
+    """Whether the control database has push_subscriptions (same "code updated before the migration ran" tolerance as the other optional columns)."""
+    return conn.execute(sql_text("SELECT to_regclass(current_schema() || '.push_subscriptions') IS NOT NULL")).scalar() is True
+
+
+def save_push_subscription(
+    conn: Connection, user_id: int, endpoint: str, p256dh: str, auth: str, lang: str, now: datetime
+) -> str:
+    """
+    Remember one device.
+    Returns "ok", "not_migrated" or "too_many" (MAX_PUSH_DEVICES_PER_USER already).
+
+    Idempotent: the Settings page re-sends the browser's subscription whenever it opens, which heals a row the server dropped (a push service said the device was gone).
+    - Same account, same endpoint: keys and language are refreshed, the cursor is KEPT (a refresh must not skip or replay deletions).
+    - The endpoint belongs to another account (same browser, someone else signed in): the row moves to this account and its cursor restarts at `now`,
+      so the new owner never receives the previous owner's pending deletions.
+    The keys are stored encrypted (utils/crypto.py).
+    """
+    if not push_table_ready(conn):
+        conn.rollback()
+        return "not_migrated"
+    existing = conn.execute(
+        sql_text("SELECT id, user_id FROM push_subscriptions WHERE endpoint = :endpoint"), {"endpoint": endpoint}
+    ).mappings().first()
+    keys = {"p256dh": encrypt_secret(p256dh), "auth": encrypt_secret(auth), "lang": lang}
+    try:
+        if existing is not None and existing["user_id"] == user_id:
+            conn.execute(
+                sql_text("UPDATE push_subscriptions SET p256dh = :p256dh, auth = :auth, lang = :lang WHERE id = :id"),
+                {**keys, "id": existing["id"]},
+            )
+        elif existing is not None:
+            conn.execute(
+                sql_text(
+                    "UPDATE push_subscriptions SET user_id = :user_id, p256dh = :p256dh, auth = :auth, lang = :lang, cursor_at = :now, last_pushed_at = NULL "
+                    "WHERE id = :id"
+                ),
+                {**keys, "user_id": user_id, "now": now, "id": existing["id"]},
+            )
+        else:
+            count = conn.execute(
+                sql_text("SELECT COUNT(*) FROM push_subscriptions WHERE user_id = :user_id"), {"user_id": user_id}
+            ).scalar()
+            if int(count or 0) >= MAX_PUSH_DEVICES_PER_USER:
+                conn.rollback()
+                return "too_many"
+            conn.execute(
+                sql_text(
+                    "INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, lang, cursor_at) "
+                    "VALUES (:user_id, :endpoint, :p256dh, :auth, :lang, :now)"
+                ),
+                {**keys, "user_id": user_id, "endpoint": endpoint, "now": now},
+            )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return "ok"
+
+
+def delete_push_subscription(conn: Connection, user_id: int, endpoint: str) -> bool:
+    """Remove one of THIS account's devices.
+    False when there was no such row (or it belongs to someone else: the answer is the same on purpose)."""
+    if not push_table_ready(conn):
+        conn.rollback()
+        return False
+    result = conn.execute(
+        sql_text("DELETE FROM push_subscriptions WHERE user_id = :user_id AND endpoint = :endpoint"),
+        {"user_id": user_id, "endpoint": endpoint},
+    )
+    conn.commit()
+    return result.rowcount > 0
+
+
+def get_push_subscription(conn: Connection, user_id: int, endpoint: str) -> dict[str, Any] | None:
+    """One of this account's devices, with the keys DECRYPTED (never return this to a client)."""
+    if not push_table_ready(conn):
+        conn.rollback()
+        return None
+    row = conn.execute(
+        sql_text("SELECT * FROM push_subscriptions WHERE user_id = :user_id AND endpoint = :endpoint"),
+        {"user_id": user_id, "endpoint": endpoint},
+    ).mappings().first()
+    conn.rollback()
+    return _decrypted_subscription(row) if row else None
+
+
+def list_push_subscriptions(conn: Connection) -> list[dict[str, Any]]:
+    """Every device of every account, oldest first, keys decrypted.
+    A row whose keys cannot be decrypted (the FERNET_KEY changed) is skipped, not fatal."""
+    if not push_table_ready(conn):
+        conn.rollback()
+        return []
+    rows = conn.execute(sql_text("SELECT * FROM push_subscriptions ORDER BY id")).mappings().all()
+    conn.rollback()
+    result = []
+    for row in rows:
+        try:
+            result.append(_decrypted_subscription(row))
+        except Exception:
+            logger.error("Push subscription %s has unreadable keys (FERNET_KEY changed?); skipped.", row["id"])
+    return result
+
+
+def _decrypted_subscription(row: Any) -> dict[str, Any]:
+    sub = dict(row)
+    sub["p256dh"] = decrypt_secret(sub["p256dh"])
+    sub["auth"] = decrypt_secret(sub["auth"])
+    return sub
+
+
+def claim_push_cursor(conn: Connection, subscription_id: int, old: datetime, new: datetime) -> bool:
+    """
+    Move a device's cursor from `old` to `new` ONLY if it still is `old` (compare-and-set).
+    True = this caller owns the push for that range.
+    At-most-once on purpose: the cursor moves BEFORE the push is sent, so a crash or a push-service outage can lose a notification but never repeat one.
+    The bell still lists the deletion, so nothing is lost for good.
+    """
+    result = conn.execute(
+        sql_text("UPDATE push_subscriptions SET cursor_at = :new, last_pushed_at = now() WHERE id = :id AND cursor_at = :old"),
+        {"new": new, "old": old, "id": subscription_id},
+    )
+    conn.commit()
+    return result.rowcount == 1
+
+
+def delete_push_subscription_by_id(conn: Connection, subscription_id: int) -> None:
+    """Drop a device the push service reported as gone (HTTP 404/410): the browser unsubscribed or was uninstalled."""
+    conn.execute(sql_text("DELETE FROM push_subscriptions WHERE id = :id"), {"id": subscription_id})
+    conn.commit()
