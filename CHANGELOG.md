@@ -9,19 +9,33 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Fixed - admin Storage card on a browser that kept an old file (2026-12-24)
+### Fixed - admin Storage card: dead "Remove files" button and a badge that needed a reload (2026-12-25)
 
 - **Symptom** (owner's report): the "Remove files" button showed in Admin -> Storage but a click did nothing, and the "Locked" badge in Storage changed only after a reload, while the Users section was fine. No error anywhere.
-- **Cause (my best explanation; I could not reproduce it with a fresh browser, where all of this works)**: the web server sent no `Cache-Control` header, so a browser may reuse a saved file for days without asking. `views/admin.js` and `lib/admin-storage.js` are loaded on demand and are not in the service worker's precache, so after an update a browser could run the NEW `admin-storage.js` (with the button) next to an OLD `admin.js` (no click handler, no Storage refresh). That matches both symptoms exactly.
-- **Fix**: every web file is now served with `Cache-Control: no-cache` ("ask first"; an unchanged file costs a tiny 304 answer). Takes effect for everything after one more reload.
-- **Also**: the Storage card no longer offers "Remove files" on an admin account (the caller's own or another admin's): the server always refused those with a 400, so the button could only fail. `AdminStorageUserOut.is_admin` is new.
+- **Real cause** (corrects the first explanation of this entry, which blamed a stale browser cache - the owner ruled that out): the `web/js/views/admin.js` changes of the 2026-12-22 delivery never reached `main`. The new `lib/admin-storage.js` (button, badge) was there, the old `admin.js` had no click handler and no Storage refresh after lock/unlock/delete. `admin.js` is loaded on demand and is not precached, which is why nothing else noticed.
+- **Fix**: `views/admin.js` restored (handler for `[data-wipe-files]`, Storage refreshed after the wipe and after lock/unlock/delete). A source-level guard test (`tests/unit/test_web_wiring_guards.py`) now fails if either is dropped again.
+- **Kept**: every web file is served with `Cache-Control: no-cache` ("ask first"; an unchanged file costs a tiny 304 answer). Harmless and useful after updates, but it was not the fix.
+- **Also**: the Storage card does not offer "Remove files" on an admin account's own row or another admin's (the server always refused those with a 400). Admins can still wipe the files of every non-admin account. `AdminStorageUserOut.is_admin` is new.
+
+### Fixed - closing the server hung for minutes after Web Push (2026-12-25)
+
+- **Symptom**: after "Goodbye." the process stayed alive until killed (5-10 minutes); the log ended with "Push round skipped, control database unavailable".
+- **Cause**: the push loop ran each round in the default thread pool, and Python waits for those threads at exit; a round blocked on a closing database kept the process alive.
+- **Fix**: `PushLoop` in `api/push_dispatcher.py` runs on its own daemon thread, is told to stop at shutdown (`stop()` returns within 3 s even if a round is stuck) and checks the stop flag between devices. A failing round is logged and never ends the loop.
+
+### Changed - notifications, bell and reload (2026-12-25)
+
+- **Push tap opens the right place**: one new deletion opens that exact message (`/#/chats/<chat id>/m/<message id>`), several in one chat open the chat, several chats open the chat list. The two numbers travel only inside the end-to-end encrypted payload; still no chat name, username or text. New query `db.read_queries.deleted_since_summary`.
+- **"Mark all read" closes the bell's pop-up.**
+- **A reload on the Admin tab comes back to it** (the other tabs already did; Admin is added after login, so it is restored once it exists). Service worker cache `v96`.
+- **Quieter Windows console**: the harmless `ConnectionResetError [WinError 10054]` traceback from `_ProactorBasePipeTransport._call_connection_lost` (a browser or phone that vanished) is filtered out of the asyncio log; every other asyncio error still shows.
 
 ### Added - Web Push: "a message was deleted" notifications on your phone or browser (2026-12-24)
 
 - **What**: Settings -> Notifications turns notifications on for the device you are using. When messages are deleted in Telegram, that device gets one notification ("3 messages were deleted") even with TeleVault closed. Deleted messages only for now. The text is fixed words and a count - never a chat name, a username or message text - and it is end-to-end encrypted to the device, so Google / Mozilla / Apple only see that something was sent.
 - **How**: the API server runs a small loop (`api/push_dispatcher.py`, every `PUSH_POLL_SECONDS`, default 15, `0` = off) that counts deletions newer than each device's own cursor and sends one push per device. The cursor moves before sending (compare-and-set), so a deletion is announced at most once; a device whose push service answers 404/410 is forgotten. Switching a device on never replays history. The server's key (`DATA_DIR/vapid_private.pem`) is created on first use. New table `push_subscriptions` (**control database migration `a2c7e9b4d160`: run `alembic -c alembic_control.ini upgrade head`**; until then the card answers 503 `control_database_not_migrated`, the loop skips quietly). Keys of each device are Fernet-encrypted at rest. New routes: `GET /api/push/key`, `POST` / `DELETE /api/push/subscriptions`, `POST /api/push/test`. New dependency `pywebpush` (pinned in `constraints.txt`); new settings `PUSH_POLL_SECONDS`, `VAPID_CONTACT`.
 - **Security**: the server posts to an address the browser supplies, so only the push services of Google, Mozilla, Apple and Microsoft are accepted (`utils/push_endpoints.py`; https, port 443, no credentials in the URL). At most 10 devices per account; the test button is rate-limited.
-- **Needs a secure page**: https or `http://localhost`. Over plain `http://<ip>` the card says so; an iPhone also needs the app on the Home Screen (iOS 16.4+). The service worker (`web/sw.js`, cache v95) shows the notification and opens the chat list when it is tapped.
+- **Needs a secure page**: https or `http://localhost`. Over plain `http://<ip>` the card says so; an iPhone also needs the app on the Home Screen (iOS 16.4+). The service worker (`web/sw.js`) shows the notification and opens the app when it is tapped.
 - **Not done on purpose**: edits, backfill and other bell events do not push; no pushes while the API server is stopped (it catches up afterwards).
 
 ### Added - bell notes when the waiting files get saved (2026-12-23)
