@@ -27,6 +27,24 @@ _MAX_BYTES = 5 * 1024 * 1024    # 5 MB
 _BACKUP_COUNT = 3
 
 
+class _ClientResetNoise(logging.Filter):
+    """
+    Drops ONE harmless asyncio message on Windows and nothing else.
+
+    When a browser or phone vanishes abruptly (sleep, Wi-Fi switch, a closed tab),
+    Windows' default event loop (Proactor) raises "ConnectionResetError [WinError 10054]" while it tidies up the already-dead socket,
+    and asyncio prints a scary traceback from `_ProactorBasePipeTransport._call_connection_lost`.
+    The connection is gone either way and the server keeps running; the traceback only hides real problems.
+    Any other asyncio error passes through.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        exc = record.exc_info[1] if record.exc_info else None
+        if not isinstance(exc, ConnectionResetError):
+            return True
+        return not (getattr(exc, "winerror", None) == 10054 and "_call_connection_lost" in record.getMessage())
+
+
 def setup_logging(log_level: str = "INFO", log_file: str | None = None) -> None:
     """
     Set up the root logger with a console handler and, optionally, a rotating file handler.
@@ -70,6 +88,7 @@ def setup_logging(log_level: str = "INFO", log_file: str | None = None) -> None:
 
     # Telethon is fairly verbose at DEBUG - keep it at WARNING unless you're actively debugging the Telegram connection itself.
     logging.getLogger("telethon").setLevel(logging.WARNING)
+    logging.getLogger("asyncio").addFilter(_ClientResetNoise())
 
     logging.getLogger(__name__).info(
         f"Logging initialised - level={log_level.upper()}"
