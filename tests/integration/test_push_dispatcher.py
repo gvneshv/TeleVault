@@ -1,6 +1,8 @@
 """api/push_dispatcher.py: one round = one notification per device with new deletions, privacy-safe, at-most-once, self-cleaning."""
 
 import json
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -58,6 +60,49 @@ class TestBuildPayload:
         payload = pd.build_payload("deleted", 5, "en")
         assert set(payload) == {"title", "body", "tag", "url"}
         assert payload["url"] == "/#/chats"
+
+    def test_the_link_is_the_exact_message_the_chat_or_the_list(self):
+        assert pd.build_payload("deleted", 1, "en", 200, 41)["url"] == "/#/chats/200/m/41"
+        assert pd.build_payload("deleted", 4, "en", 200, None)["url"] == "/#/chats/200"
+        assert pd.build_payload("deleted", 4, "en", None, None)["url"] == "/#/chats"
+        assert pd.build_payload("test", 0, "en", 200, 41)["url"] == "/#/chats", "the test notification never links anywhere private"
+
+
+class TestDeepLink:
+    """The ids travel inside the encrypted payload only; the link must match what the bell opens."""
+
+    def _bell_target(self, client, token):
+        notes = client.get("/api/alerts", headers=auth(token), params={"notes_since": (T - timedelta(days=1)).isoformat()}).json()["notes"]
+        note = next(n for n in notes if n["kind"] == "deleted")
+        return f"/#/chats/{note['chat_id']}/m/{note['message_id']}"
+
+    def test_one_deletion_opens_that_exact_message(self, account, client, control_engine):
+        token, uid, archive, _ = account
+        _subscribe(control_engine, uid, T)
+        _flag_deleted_at(archive, 2, T + timedelta(minutes=1))
+        sender = Recorder()
+        pd.dispatch_once(sender)
+        assert sender.calls[0][1]["url"] == self._bell_target(client, token)
+        assert sender.calls[0][1]["url"].startswith("/#/chats/200/m/")
+
+    def test_several_deletions_in_one_chat_open_that_chat(self, account, control_engine):
+        _, uid, archive, _ = account
+        _subscribe(control_engine, uid, T)
+        for i in (1, 2):
+            _flag_deleted_at(archive, i, T + timedelta(minutes=i))
+        sender = Recorder()
+        pd.dispatch_once(sender)
+        assert sender.calls[0][1]["url"] == "/#/chats/200"
+
+    def test_deletions_in_several_chats_open_the_list(self, account, control_engine):
+        _, uid, archive, _ = account
+        seed_archive_by_name(archive, chat_id=300, name="Other", messages=[(1, 11, "x")])
+        _subscribe(control_engine, uid, T)
+        _flag_deleted_at(archive, 1, T + timedelta(minutes=1), chat_id=200)
+        _flag_deleted_at(archive, 1, T + timedelta(minutes=2), chat_id=300)
+        sender = Recorder()
+        pd.dispatch_once(sender)
+        assert sender.calls[0][1]["url"] == "/#/chats"
 
 
 class TestDispatchOnce:
@@ -183,6 +228,66 @@ class TestDispatchOnce:
             (sub,) = cq.list_push_subscriptions(conn)
             assert cq.claim_push_cursor(conn, sub["id"], sub["cursor_at"], T + timedelta(minutes=1)) is True
             assert cq.claim_push_cursor(conn, sub["id"], sub["cursor_at"], T + timedelta(minutes=1)) is False
+
+
+class TestShutdown:
+    """The 2026-12-24 hang: a push round stuck at shutdown kept the whole process alive for minutes."""
+
+    def test_the_loop_runs_rounds_and_stops(self):
+        rounds = []
+        loop = pd.PushLoop(0, round_fn=lambda should_stop: rounds.append(1))
+        loop.start()
+        deadline = time.monotonic() + 5
+        while len(rounds) < 3 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        loop.stop()
+        assert len(rounds) >= 3
+        settled = len(rounds)
+        time.sleep(0.1)
+        assert len(rounds) <= settled + 1, "no new rounds after stop()"
+
+    def test_stop_does_not_wait_for_a_round_that_is_stuck(self):
+        release = threading.Event()
+        entered = threading.Event()
+
+        def stuck(should_stop):
+            entered.set()
+            release.wait(30)
+
+        loop = pd.PushLoop(0, round_fn=stuck)
+        loop.start()
+        assert entered.wait(5)
+        started = time.monotonic()
+        loop.stop(timeout=0.2)
+        assert time.monotonic() - started < 2
+        thread = loop._thread
+        assert thread is not None and thread.daemon, "a daemon thread can never keep the process alive"
+        release.set()
+        thread.join(5)
+
+    def test_a_failing_round_does_not_end_the_loop(self):
+        calls = []
+
+        def flaky(should_stop):
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError("boom")
+
+        loop = pd.PushLoop(0, round_fn=flaky)
+        loop.start()
+        deadline = time.monotonic() + 5
+        while len(calls) < 3 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        loop.stop()
+        assert len(calls) >= 3
+
+    def test_a_round_that_is_told_to_stop_skips_the_remaining_devices(self, account, control_engine):
+        _, uid, archive, _ = account
+        _subscribe(control_engine, uid, T, ENDPOINT)
+        _subscribe(control_engine, uid, T, "https://fcm.googleapis.com/fcm/send/device-two")
+        _flag_deleted_at(archive, 1, T + timedelta(minutes=1))
+        sender = Recorder()
+        assert pd.dispatch_once(sender, should_stop=lambda: True) == 0 and sender.calls == []
 
 
 class TestLifespanLoop:

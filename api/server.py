@@ -20,7 +20,6 @@ On VPS (via systemd):
 """
 
 import asyncio
-import contextlib
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -131,14 +130,14 @@ async def lifespan(app: FastAPI):
         control_db.close_db()
         db.close_server()
         raise
-    push_task = None
+    push_loop = None
     if settings.push_poll_seconds > 0:
-        push_task = asyncio.create_task(push_dispatcher.run_forever(settings.push_poll_seconds))
+        push_loop = push_dispatcher.PushLoop(settings.push_poll_seconds)
+        push_loop.start()
     yield
-    if push_task is not None:
-        push_task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await push_task
+    if push_loop is not None:
+        # Before the databases are closed, and bounded: shutdown must never wait on a push round (see PushLoop).
+        await asyncio.to_thread(push_loop.stop)
     control_db.close_db()
     db.close_tenant_engines()
     db.close_server()
