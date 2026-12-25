@@ -23,11 +23,29 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Cause**: the push loop ran each round in the default thread pool, and Python waits for those threads at exit; a round blocked on a closing database kept the process alive.
 - **Fix**: `PushLoop` in `api/push_dispatcher.py` runs on its own daemon thread, is told to stop at shutdown (`stop()` returns within 3 s even if a round is stuck) and checks the stop flag between devices. A failing round is logged and never ends the loop.
 
+### Added - pinned chats (2026-12-25)
+
+- **What**: a **Pin to top** button in the chat header. Pinned chats lead the chat list (marked with a small pin, most recently active first among themselves), and **their deletions lead the Deleted list**; Messages and search stay purely by date. At most 10 chats (`utils.validation.MAX_PINNED_CHATS`). The pin is TeleVault's own: Telegram's pins are neither read nor changed.
+- **Where it lives**: `chats.pinned_at` in the archive (migration `l9a4d6f2b571`), not in the control database, because the list is paginated in SQL and "pinned first" must be part of the same `ORDER BY`. New route `PUT /api/chats/{chat_id}/pin` (`{"pinned": true|false}`; 404 `chat_not_found`, 409 `archive_outdated`, 409 `too_many_pins`); `ChatOut.pinned`.
+- **Needs**: `python scripts/migrate_archives.py` once for existing archives (instant, no restart). Until then nothing shows as pinned, the lists keep their order and the button says the archive needs updating. Service worker cache `v97`.
+- **Not verified**: the Lucide path data of the new `pin` icon was typed from memory (the icons file says so); compare with lucide-static before a release.
+
+### Fixed - a reload always landed on the Chats tab (2026-12-25)
+
+- **Cause**: the remembered tab was overwritten by the start-up default ("Chats") BEFORE it was read back, so the restore code always found "chats". The 2026-12-24 change that added the Admin tab to the restore had the same flaw, and its test only looked for the presence of code, so it passed.
+- **Fix**: the start-up default no longer stores anything (`showView("chats", { remember: false })`). Checked in a real browser: Settings and Admin both survive a reload; the old code lands on Chats.
+
+### Fixed - the push device address appeared in the server's request log (2026-12-25)
+
+- **Symptom** (owner's report): turning notifications off printed `DELETE /api/push/subscriptions?endpoint=https%3A%2F%2F...` in the console.
+- **Why it mattered**: the address identifies the device at its push service. By itself it should not let anyone push to it (I believe the services require the sender to sign with the server's own VAPID key; I have not tested that), but an address does not belong in logs, proxies or browser history.
+- **Fix**: the browser now sends it in the body of `POST /api/push/unsubscribe` (the old `DELETE ...?endpoint=` route is gone), and uvicorn's access log no longer prints ANY query string (`GET /api/messages?[hidden]`): searches, timestamps and addresses stay out of the console and of whatever collects it. The path, method and status are kept. Service worker cache `v97`.
+
 ### Changed - notifications, bell and reload (2026-12-25)
 
 - **Push tap opens the right place**: one new deletion opens that exact message (`/#/chats/<chat id>/m/<message id>`), several in one chat open the chat, several chats open the chat list. The two numbers travel only inside the end-to-end encrypted payload; still no chat name, username or text. New query `db.read_queries.deleted_since_summary`.
 - **"Mark all read" closes the bell's pop-up.**
-- **A reload on the Admin tab comes back to it** (the other tabs already did; Admin is added after login, so it is restored once it exists). Service worker cache `v96`.
+- **A reload on the Admin tab comes back to it** (Admin is added after login, so it is restored once it exists; the first version of this did not work at all, see "a reload always landed on the Chats tab" below). Service worker cache `v96`.
 - **Quieter Windows console**: the harmless `ConnectionResetError [WinError 10054]` traceback from `_ProactorBasePipeTransport._call_connection_lost` (a browser or phone that vanished) is filtered out of the asyncio log; every other asyncio error still shows.
 
 ### Added - Web Push: "a message was deleted" notifications on your phone or browser (2026-12-24)

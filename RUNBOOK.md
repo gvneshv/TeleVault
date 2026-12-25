@@ -31,6 +31,22 @@ says so. Once an admin exists the token is inert and may be removed.
 Keep `.env` out of git. Back up `FERNET_KEY` separately from any database dump: a dump without it is useless, and
 a dump together with the key and the DB credentials lets someone act as your Telegram account.
 
+### Before going live: the short list
+
+Everything below is explained in its own section; this is only the list to tick off so nothing is found missing afterwards.
+
+| What | Why it matters | Where |
+|---|---|---|
+| `.env` (above all `FERNET_KEY`, `JWT_SECRET`, the database password) | Without `FERNET_KEY` a restored database cannot decrypt a single Telegram session. Not in git, not in the backup script. | section 1, section 5 |
+| `DATA_DIR/vapid_private.pem` | The server's signing key for Web Push. Lost = every device must switch notifications on again; nothing else breaks. Never share it. | section 3 (Push notifications) |
+| `DATA_DIR/` as a whole (downloaded media, per-account files) | `scripts/backup.py` does not copy it yet. | section 3 |
+| `instance/legal/` (your filled-in terms and privacy pages) | git-ignored, so only you have it. | section 5 |
+| The `age` private key of the backups, kept offline | No backup can be opened without it, and nobody can recover it for you. | section 5 |
+| HTTPS in front of the app | Browsers offer notifications and the installed app only on `https://` (or `http://localhost`); iPhones also need the app added to the Home Screen. Run uvicorn on `127.0.0.1` behind the HTTPS proxy; `--host 0.0.0.0` is for testing on your own network only. | section 3 (Push notifications) |
+| `python scripts/migrate_archives.py` and `alembic -c alembic_control.ini upgrade head` after every update | New columns and tables are not applied by themselves. | "Updating existing archives" |
+| `LOG_FILE` set | Without it nothing is kept after the console closes. Only the app's own lines go to the file; uvicorn's per-request lines (the "access log") go to the console only, and the app removes the query string from them (it could hold what you searched for). | section 1 |
+| Where to look when someone is logged out unexpectedly | The control database's `auth_audit_log` table: `SELECT created_at, event_type, user_id, ip_address FROM auth_audit_log ORDER BY created_at DESC LIMIT 30;` - a `refresh_reuse_detected` row means a used-up login cookie was presented again, which logs that account out on every device. | section 1 |
+
 ---
 
 ## 2. Databases
@@ -109,6 +125,7 @@ For the check marks (read receipts) on your own messages in private chats, migra
 For the automatic cleanup (Settings -> Automatic cleanup), migrate (one new small table) and then **restart the archiver once**: the cleanup runs inside the archiver, once a day, and only while the archiver is running. It does nothing until you turn it on; turning it on needs a preview of how many messages would be deleted (irreversible). A run that would delete far more than expected is blocked and deletes nothing until you save again; the archiver's log then says so (counts only). Until migrated, the card says the archive needs updating and the archiver logs one line.
 For the unread badges in the chat list, migrate (`migrate_archives.py` adds one index on `messages`; building it blocks writes for a moment, so run it with the archiver stopped) and you are done - no restart beyond the one for the bar above, whose reading position the badges use. The badge counts what is in the *archive*: it can be lower than the number in the Telegram app (ignored, blocked-chat and pre-archive messages are not counted). Until migrated, an archive still shows the badges (slower on very large archives).
 For incremental backfill (a repeat backfill only fetches what is newer), migrate (one more column on `chats`; instant) - no restart needed, backfill is a separate process. The first backfill of each chat after migrating is a full walk (nothing records how far earlier runs got), later ones are incremental. Until migrated, every backfill walks every chat in full and logs one warning.
+For pinned chats (the Pin button in the chat header; pinned chats lead the chat list and their deletions lead the Deleted list), migrate (one more column on `chats`; instant) - no restart. The pin is TeleVault's own, nothing changes in Telegram, and at most 10 chats can be pinned. Until migrated nothing shows as pinned, the lists keep their order and the button answers "the archive needs updating".
 For the sender-name tables (your own names for senders, and the names seen over time), migrate and you are done - no restart: the archiver notices the new table on the next message. Name changes are only recorded from then on, and saving a name before the migration answers "archive needs updating".
 
 ---
