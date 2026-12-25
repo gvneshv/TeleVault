@@ -126,6 +126,11 @@ chats = Table(
     # NULL = not known yet, and the chat view draws no check marks.
     # Only ever moves forward; one number, no times. TeleVault reads this state, it never sends a read receipt of its own.
     Column("read_outbox_max_id", BigInteger),
+    # When the owner pinned this chat to the top of TeleVault's lists (migration l9a4d6f2b571).
+    # NULL = not pinned.
+    # TeleVault's own bookkeeping: Telegram's pins are neither read nor changed.
+    # Written only by db.queries.set_chat_pinned.
+    Column("pinned_at", TIMESTAMP(timezone=True)),
     # How far a BACKFILL has walked this chat's history: every message with an id up to it was fetched from Telegram and judged
     # (stored, or deliberately left out by a rule), so the next backfill only needs the messages above it.
     # This is NOT MAX(messages.tg_message_id): the live archiver stores new messages too,

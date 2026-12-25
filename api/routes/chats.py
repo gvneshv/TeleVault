@@ -7,6 +7,7 @@ Chat-related endpoints:
     GET /api/chats/{chat_id}/messages   - paginated messages within one chat
     GET /api/chats/{chat_id}/window     - an anchored, cursor-based window of one chat's conversation (the chat view)
     POST /api/chats/{chat_id}/unread/dismiss - "Dismiss" the unread bar: count everything shown as read, in TeleVault only
+    PUT  /api/chats/{chat_id}/pin            - pin a chat to the top of the lists, or unpin it (TeleVault only)
     DELETE /api/chats/{chat_id}         - remove everything stored for one chat (irreversible)
 """
 
@@ -20,11 +21,12 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query
 import dialog_catalog
 from api.dependencies import get_archive_connection, get_archive_write_connection, get_current_user
 from api.process_utils import is_backfill_running
-from api.schemas import ChatOut, ChatOption, ChatPurgedOut, ChatWindowOut, MessageOut, PaginatedResponse, UnreadDismissIn
+from api.schemas import ChatOut, ChatOption, ChatPurgedOut, ChatWindowOut, MessageOut, PaginatedResponse, PinIn, UnreadDismissIn
 from utils.validation import (
     CHAT_WINDOW_DEFAULT,
     CHAT_WINDOW_MAX,
     DATE_PARAM_MAX_LENGTH,
+    MAX_PINNED_CHATS,
     MESSAGE_ID_MAX,
     MESSAGE_ID_MIN,
     SEARCH_QUERY_MAX_LENGTH,
@@ -32,7 +34,7 @@ from utils.validation import (
     TELEGRAM_CHAT_ID_MIN,
 )
 from utils.media_files import remove_media_files
-from db.queries import MEDIA_KINDS, chats_have_unread_dismissal, dismiss_unread, purge_chat as purge_chat_data  # not `import db`:
+from db.queries import MEDIA_KINDS, chats_have_pinning, chats_have_unread_dismissal, dismiss_unread, purge_chat as purge_chat_data, set_chat_pinned  # not `import db`:
 # the older routes here name their connection parameter `db`
 from db.read_queries import chat_window_media_filter_ready, get_chat, get_chats, get_chat_options, get_chat_messages, get_chat_window
 from utils.security import DecodedAccessToken
@@ -338,6 +340,46 @@ def dismiss_unread_bar(
         raise HTTPException(status_code=404, detail={"message": f"Chat {chat_id} not found.", "reason": "chat_not_found"})
     chat = get_chat(conn, chat_id)
     if chat is None:  # removed between the two statements
+        raise HTTPException(status_code=404, detail={"message": f"Chat {chat_id} not found.", "reason": "chat_not_found"})
+    return chat
+
+
+@router.put(
+    "/chats/{chat_id}/pin",
+    response_model=ChatOut,
+    summary="Pin a chat to the top of the lists, or unpin it (TeleVault only; nothing changes in Telegram)",
+)
+def pin_chat(
+    body: PinIn,
+    chat_id: int = _ChatId,
+    conn: Connection = Depends(get_archive_write_connection),
+) -> dict[str, Any]:
+    """
+    Pinned chats come first in the chat list and their deletions come first in the Deleted list; everything else keeps its order.
+    The pin is TeleVault's own: Telegram's pins are neither read nor changed.
+    At most MAX_PINNED_CHATS chats can be pinned.
+    Returns the chat record, so the page can redraw its header from one answer.
+
+        404 "chat_not_found"
+        409 "archive_outdated" - the archive has not been migrated yet (migration l9a4d6f2b571)
+        409 "too_many_pins"    - the limit is reached; unpin another chat first
+    """
+    if not chats_have_pinning(conn):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "Your archive database needs updating before chats can be pinned. Run `python scripts/migrate_archives.py` - see RUNBOOK.md.",
+                "reason": "archive_outdated",
+            },
+        )
+    outcome = set_chat_pinned(conn, chat_id, body.pinned, MAX_PINNED_CHATS)
+    if outcome == "too_many":
+        raise HTTPException(
+            status_code=409,
+            detail={"message": f"At most {MAX_PINNED_CHATS} chats can be pinned. Unpin one first.", "reason": "too_many_pins"},
+        )
+    chat = get_chat(conn, chat_id) if outcome == "ok" else None
+    if chat is None:  # no such chat, or removed between the two statements
         raise HTTPException(status_code=404, detail={"message": f"Chat {chat_id} not found.", "reason": "chat_not_found"})
     return chat
 

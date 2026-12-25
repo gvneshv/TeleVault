@@ -5,6 +5,7 @@ Two levels of detail are provided:
 - `ChatOut`     - full chat record, used in the chat list sidebar
 - `ChatSummary` - lightweight embed used inside MessageOut to avoid repeating the full chat object for every message in a list
 - `ChatPurgedOut` - what DELETE /api/chats/{chat_id} reports after removing a chat's stored data
+- `PinIn` - the request body of PUT /api/chats/{chat_id}/pin
 - `UnreadDismissIn` - the request body of POST /api/chats/{chat_id}/unread/dismiss
 - `BackfillChatOut` / `BackfillChatsOut` - the chat picker of the backfill dialog (GET /api/backfill/chats)
 """
@@ -107,6 +108,7 @@ class ChatOut(BaseModel):
     edited_count: int = Field(0, description="How many of those messages were edited at least once.")
     media_count: int | None = Field(None, description="Files recorded for this chat (single-chat endpoint only).")
     media_unsaved_count: int | None = Field(None, description="Of those, how many still wait for the archiver (single-chat endpoint only).")
+    pinned: bool = Field(False, description="Pinned to the top of the chat list by the owner (TeleVault only; false on an archive that has not been migrated).")
     last_message_at: datetime | None = None
     last_message_preview: str | None = Field(
         None,
@@ -134,6 +136,12 @@ class ChatOut(BaseModel):
     )
 
     model_config = {"from_attributes": True}
+
+
+class PinIn(BaseModel):
+    """Body of PUT /api/chats/{chat_id}/pin: `pinned` true pins the chat to the top of the lists, false takes the pin off."""
+
+    pinned: bool
 
 
 class UnreadDismissIn(BaseModel):

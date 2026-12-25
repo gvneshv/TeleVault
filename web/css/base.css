@@ -3272,6 +3272,14 @@ mark.legal-placeholder {
   white-space: nowrap;
 }
 
+/* The small pin before the time of a pinned chat. */
+.cv-row__pin {
+  display: inline-flex;
+  vertical-align: -1px;
+  margin-right: 5px;
+  color: var(--color-ink-muted);
+}
+
 .cv-row__time {
   flex-shrink: 0;
   font-family: var(--font-mono);

@@ -30,7 +30,7 @@ Design rules followed here:
 import logging
 from collections.abc import Iterable, Sequence
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import text as sql_text
 from sqlalchemy.engine import Connection
@@ -285,6 +285,16 @@ def chats_have_unread_dismissal(conn: Connection) -> bool:
     """True when this archive has chats.unread_dismissed_id (migration e4a8c2b6d913).
     Quiet when it has not."""
     return _chats_column_exists(conn, "unread_dismissed_id", _archives_with_unread_dismissal)
+
+
+# Pinned chats (chats.pinned_at) came with migration l9a4d6f2b571; probed the same way.
+_archives_with_pinning: set[str] = set()
+
+
+def chats_have_pinning(conn: Connection) -> bool:
+    """True when this archive has chats.pinned_at (migration l9a4d6f2b571).
+    Quiet when it has not."""
+    return _chats_column_exists(conn, "pinned_at", _archives_with_pinning)
 
 
 # How far the other person has read the owner's messages (chats.read_outbox_max_id) came with the migration after that (f1c6d8a39b27); probed the same way.
@@ -949,6 +959,40 @@ def dismiss_unread(conn: Connection, chat_id: int, up_to: int) -> bool | None:
         conn.rollback()
         raise
     return True
+
+
+def set_chat_pinned(conn: Connection, chat_id: int, pinned: bool, max_pinned: int) -> Literal["ok", "not_found", "too_many"]:
+    """
+    Pin a chat to the top of TeleVault's lists, or take the pin off.
+    TeleVault only: nothing is sent to Telegram.
+
+    "ok"         done (pinning an already pinned chat keeps its original time, unpinning a chat that is not pinned is a no-op)
+    "not_found"  no such chat
+    "too_many"   `max_pinned` chats are already pinned and this one is not among them
+    The caller checks chats_have_pinning() first: on an archive that has not been migrated (l9a4d6f2b571) the column does not exist.
+
+    The limit is checked and written in two statements, so two requests at the very same moment could leave one pin over it.
+    That is harmless (one owner, a soft shortcut list, still bounded) and not worth a table lock.
+    """
+    try:
+        row = conn.execute(sql_text("SELECT pinned_at IS NOT NULL FROM chats WHERE chat_id = :chat_id"), {"chat_id": chat_id}).first()
+        if row is None:
+            conn.rollback()
+            return "not_found"
+        if pinned and not row[0]:
+            count = conn.execute(sql_text("SELECT COUNT(*) FROM chats WHERE pinned_at IS NOT NULL")).scalar() or 0
+            if count >= max_pinned:
+                conn.rollback()
+                return "too_many"
+        conn.execute(
+            sql_text("UPDATE chats SET pinned_at = CASE WHEN :pinned THEN COALESCE(pinned_at, now()) ELSE NULL END WHERE chat_id = :chat_id"),
+            {"pinned": pinned, "chat_id": chat_id},
+        )
+        _commit(conn)
+    except Exception:
+        conn.rollback()
+        raise
+    return "ok"
 
 
 def record_read_outboxes(conn: Connection, positions: Sequence[tuple[int, int]]) -> bool:

@@ -34,6 +34,7 @@ from db.queries import (
     media_has_file_name,
     media_has_given_up,
     chats_have_read_outbox,
+    chats_have_pinning,
     chats_have_read_state,
     chats_have_unread_dismissal,
     retention_cutoff,
@@ -209,6 +210,26 @@ def _read_state_column(conn: Connection, alias: str = "") -> str:
     return f"{prefix}read_inbox_max_id"
 
 
+def _pinned_column(conn: Connection, alias: str = "") -> str:
+    """
+    The SQL expression for "is this chat pinned" (chats.pinned_at, migration l9a4d6f2b571): a plain boolean, FALSE on an archive that has not been migrated.
+    `alias` is the table alias to qualify the column with, "" for none.
+    Fixed strings only - no user input.
+    """
+    if not chats_have_pinning(conn):
+        return "FALSE"
+    prefix = f"{alias}." if alias else ""
+    return f"({prefix}pinned_at IS NOT NULL)"
+
+
+def _pinned_first(conn: Connection, alias: str = "") -> str:
+    """
+    The ORDER BY term that puts pinned chats first ("" on an archive that has not been migrated, so nothing changes there).
+    Ends with a comma and a space so it can be placed in front of the real ordering.
+    """
+    return f"{_pinned_column(conn, alias)} DESC, " if chats_have_pinning(conn) else ""
+
+
 def _read_outbox_column(conn: Connection) -> str:
     """
     The SQL expression for how far the other person has read the owner's messages (chats.read_outbox_max_id), PRIVATE chats only:
@@ -297,9 +318,10 @@ def get_chats(
             chat_id, name, username, chat_type, first_seen,
             message_count, deleted_count, edited_count, last_message_at, last_message_preview,
             {_read_state_column(conn)} AS read_inbox_max_id,
-            {_read_outbox_column(conn)} AS read_outbox_max_id
+            {_read_outbox_column(conn)} AS read_outbox_max_id,
+            {_pinned_column(conn)} AS pinned
         FROM chats
-        ORDER BY last_message_at {direction} NULLS LAST
+        ORDER BY {_pinned_first(conn)}last_message_at {direction} NULLS LAST
     """
     result = _paginate(sql, {}, conn, page, per_page)
     _attach_unread_counts(conn, result["items"])
@@ -532,7 +554,8 @@ def get_chat(conn: Connection, chat_id: int) -> dict[str, Any] | None:
             chat_id, name, username, chat_type, first_seen,
             message_count, deleted_count, edited_count, last_message_at, last_message_preview,
             {_read_state_column(conn)} AS read_inbox_max_id,
-            {_read_outbox_column(conn)} AS read_outbox_max_id
+            {_read_outbox_column(conn)} AS read_outbox_max_id,
+            {_pinned_column(conn)} AS pinned
         FROM chats
         WHERE chat_id = :chat_id
     """
@@ -733,7 +756,9 @@ def get_messages(
 
     direction = "ASC" if order == "asc" else "DESC"
     where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
-    sql = f"{select} {where} ORDER BY m.date {direction}"
+    # The Deleted list shows the deletions of pinned chats first (the owner's choice); Messages and everything else stay purely by date.
+    pinned_first = _pinned_first(conn, "c") if only_deleted else ""
+    sql = f"{select} {where} ORDER BY {pinned_first}m.date {direction}"
 
     if whole_word and q:
         result = _paginate_filtered(

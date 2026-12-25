@@ -7,7 +7,7 @@ Import from here rather than from individual submodules so callers are insulated
 """
 
 from .alerts import AlertsOut, NoteOut
-from .chat import BackfillChatOut, BackfillChatsOut, ChatOut, ChatSummary, ChatOption, ChatPurgedOut, UnreadDismissIn
+from .chat import BackfillChatOut, BackfillChatsOut, ChatOut, ChatSummary, ChatOption, ChatPurgedOut, PinIn, UnreadDismissIn
 from .message import SenderOut, EditOut, DeletionOut, MessageOut, MessageDetail, ChatWindowOut
 from .stats import ChatStatRow, StatsOut
 from .auto_read import AutoReadChatOut, AutoReadIn, AutoReadOut
@@ -85,6 +85,7 @@ __all__ = [
     "ChatSummary",
     "ChatOption",
     "ChatPurgedOut",
+    "PinIn",
     "UnreadDismissIn",
     # message
     "SenderOut",

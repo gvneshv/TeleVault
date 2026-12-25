@@ -166,9 +166,11 @@
  * v95 (web push): ADDED js/lib/push.js (in SHELL_FILES); the push and notificationclick handlers below;
  * changed js/views/settings.js (Settings -> Notifications), js/lib/errors.js, js/i18n/{en,uk}.js
  * v96 (reload + notes): changed js/app.js (a reload on the Admin tab comes back to it), js/lib/alerts.js ("Mark all read" closes the pop-up)
+ * v97 (pinned chats + reload fix): changed js/app.js (the start-up default no longer overwrites the remembered tab), js/views/chat-view.js (pin button, pin mark),
+ * js/lib/icons.js, js/lib/errors.js, js/lib/push.js (unsubscribe sends the address in the body), js/i18n/{en,uk}.js and css/base.css
  */
 
-const CACHE_NAME = "televault-shell-v96";
+const CACHE_NAME = "televault-shell-v97";
 const SHELL_FILES = [
   "/",
   "/index.html",

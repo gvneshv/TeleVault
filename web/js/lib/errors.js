@@ -61,6 +61,7 @@ const ERROR_REASON_KEYS = {
   archive_outdated: "error.archiveOutdated",
   database_not_migrated: "error.databaseNotMigrated",
   blocklist_full: "error.blocklistFull",
+  too_many_pins: "error.tooManyPins", // chat view: the pin limit
   ignore_rule_exists: "error.ignoreRuleExists",
   ignore_rules_full: "error.ignoreRulesFull",
   chat_not_found: "error.chatNotFound",

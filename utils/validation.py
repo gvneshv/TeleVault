@@ -150,6 +150,7 @@ RETENTION_COUNT_MAX = 2**63 - 1  # a client-sent message count (the confirmation
 
 # --- Search ------------------------------------------------------------------------------------------------------------
 
+MAX_PINNED_CHATS = 10  # a pin list longer than this stops being a shortcut; also the upper bound on what the pin button can write
 SEARCH_QUERY_MAX_LENGTH = 200  # message-text substring search; the pg_trgm scan cost grows with the pattern
 CHAT_IDS_MAX_COUNT = 500  # how many chats one request may filter on
 DATE_PARAM_MAX_LENGTH = 64  # an ISO 8601 timestamp with offset is ~32 characters

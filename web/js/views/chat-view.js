@@ -367,6 +367,10 @@ function mediaLabelKey(kind) {
     : "messages.noText";
 }
 
+// Lucide "pin", inline because the chat rows are built as strings (see PENCIL_SVG below). Decorative: the row's title says "Pinned".
+const PIN_SVG =
+  '<svg class="cv-row__pin-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>';
+
 function renderChatRow(chat) {
   const active = state.route?.chatId === chat.chat_id;
   const edited =
@@ -389,7 +393,7 @@ function renderChatRow(chat) {
         <span class="cv-row__body">
           <span class="cv-row__top">
             <span class="cv-row__name">${escapeHtml(chatName(chat))}</span>
-            <span class="cv-row__time">${escapeHtml(formatShortStamp(chat.last_message_at))}</span>
+            <span class="cv-row__time">${chat.pinned ? `<span class="cv-row__pin" title="${escapeHtml(t("cv.pinnedMark"))}">${PIN_SVG}</span>` : ""}${escapeHtml(formatShortStamp(chat.last_message_at))}</span>
           </span>
           <span class="cv-row__line">
             <span class="cv-row__preview">${preview}</span>
@@ -862,6 +866,9 @@ function renderConversationHeader() {
     </div>
     <div class="cv-head__actions">
       ${blocked ? `<span class="info-badge" id="cv-blocked-badge">${escapeHtml(t("cv.blockedBadge"))}</span>` : ""}
+      <button type="button" class="cv-btn" id="cv-pin" aria-pressed="${chat.pinned === true}" title="${escapeHtml(t(chat.pinned ? "cv.unpinHint" : "cv.pinHint"))}">
+        <span class="nav-icon" data-icon="pin"></span><span>${escapeHtml(t(chat.pinned ? "cv.unpin" : "cv.pin"))}</span>
+      </button>
       <button type="button" class="cv-btn" id="cv-block" title="${escapeHtml(t(blocked ? "cv.unblock" : "cv.block"))}">
         <span class="nav-icon" data-icon="${blocked ? "unblock" : "block"}"></span><span>${escapeHtml(t(blocked ? "cv.unblock" : "cv.block"))}</span>
       </button>
@@ -883,6 +890,7 @@ function renderConversationHeader() {
     setPanelOpen(!state.panelOpen);
     if (state.panelOpen) document.getElementById("cv-search")?.focus();
   });
+  document.getElementById("cv-pin")?.addEventListener("click", onTogglePin);
   document.getElementById("cv-block")?.addEventListener("click", onToggleBlock);
   document.getElementById("cv-purge")?.addEventListener("click", onPurge);
 }
@@ -2049,6 +2057,40 @@ async function onMessageClick(event) {
  * Already archived messages stay either way;
  * what arrived while the chat was blocked was never stored and cannot come back, which the unblock dialog says before the person commits.
  */
+/**
+ * Pin the open chat to the top of the lists, or take the pin off (PUT /api/chats/{id}/pin).
+ * The pin is TeleVault's own - nothing changes in Telegram.
+ * The panel is read again because the order of the list (and of Deleted) just changed.
+ */
+async function onTogglePin() {
+  const chat = state.chat;
+  if (!chat) return;
+  const button = /** @type {HTMLButtonElement | null} */ (
+    document.getElementById("cv-pin")
+  );
+  if (button) button.disabled = true;
+  try {
+    const res = await apiFetch(`/api/chats/${chat.chat_id}/pin`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pinned: !chat.pinned }),
+    });
+    if (!res.ok) {
+      await showAlert(describeError(await readErrorDetail(res)));
+      return;
+    }
+    const updated = await res.json();
+    if (state.chat?.chat_id === updated.chat_id) {
+      state.chat = { ...state.chat, pinned: updated.pinned };
+    }
+    if (state.mode !== "messages") loadPanelPage({ reset: true });
+  } catch {
+    await showAlert(t("common.error"));
+  } finally {
+    renderConversationHeader(); // also re-enables the button
+  }
+}
+
 async function onToggleBlock() {
   const chat = state.chat;
   if (!chat) return;

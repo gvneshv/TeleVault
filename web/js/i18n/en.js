@@ -673,9 +673,10 @@ export const en = {
     "Stop the archiver (and any backfill) first - it is using this Telegram session.",
   "error.telegramCodeExpired": "That code expired. Sending a new one.",
   "error.archiveOutdated":
-    "Your archive database needs updating before this can be saved (blocking a chat, an ignore rule, naming a sender). Ask whoever runs this TeleVault to apply the database update (python scripts/migrate_archives.py).",
+    "Your archive database needs updating before this can be saved (blocking a chat, an ignore rule, naming a sender, pinning a chat). Ask whoever runs this TeleVault to apply the database update (python scripts/migrate_archives.py).",
   "error.databaseNotMigrated":
     "The database has not been set up or updated yet. Ask whoever runs this TeleVault to run the database migrations (see RUNBOOK.md).",
+  "error.tooManyPins": "Ten chats are already pinned. Unpin one first.",
   "error.blocklistFull":
     "The blocked-chats list is full. Unblock a chat first.",
   "error.ignoreRuleExists":
@@ -878,6 +879,12 @@ export const en = {
     "New messages from this chat are saved again, starting with the next one.\n\nNothing that arrived while the chat was blocked was stored, so those messages will not appear. Messages archived earlier are untouched.",
   "cv.unblockConfirm": "Archive again",
   "cv.you": "You",
+  "cv.pin": "Pin to top",
+  "cv.unpin": "Unpin",
+  "cv.pinHint":
+    "Keep this chat at the top of the chat list, and its deletions at the top of Deleted. Only in TeleVault: Telegram is not touched.",
+  "cv.unpinHint": "Take this chat off the top of the lists.",
+  "cv.pinnedMark": "Pinned",
   "cv.purge": "Delete stored data",
   "cv.purgeTitle": "Delete everything stored for “{name}”?",
   "cv.purgeMessage":

@@ -526,7 +526,8 @@ class TestPurgeAccess:
         assert purge(client, world["alice"], -(2**63) - 1).status_code == 422
 
     def test_it_uses_the_write_connection_and_only_here(self, client, world):
-        """DELETE (purge) and POST (dismiss the unread bar) are the only routes in this file that may modify an archive; every GET must stay on the read-only connection."""
+        """DELETE (purge), POST (dismiss the unread bar) and PUT (pin a chat) are the only routes in this file that may modify an archive;
+        every GET must stay on the read-only connection."""
         import inspect
 
         from api import dependencies
@@ -540,7 +541,7 @@ class TestPurgeAccess:
             for r in chats_routes.router.routes
             if uses(r, dependencies.get_archive_write_connection)
         ]
-        assert sorted(writers) == [(["DELETE"], "/chats/{chat_id}"), (["POST"], "/chats/{chat_id}/unread/dismiss")]
+        assert sorted(writers) == [(["DELETE"], "/chats/{chat_id}"), (["POST"], "/chats/{chat_id}/unread/dismiss"), (["PUT"], "/chats/{chat_id}/pin")]
 
 
 class TestPurgeAndBackfill:
