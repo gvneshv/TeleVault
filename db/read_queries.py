@@ -1263,6 +1263,32 @@ def count_deleted_since(conn: Connection, since: datetime) -> tuple[int, datetim
     return int(row[0]), row[1]
 
 
+def deleted_since_summary(conn: Connection, since: datetime) -> dict[str, Any]:
+    """
+    What the Web Push needs to know about the deletions flagged AFTER `since`, in one indexed query (api/push_dispatcher.py):
+      count      how many
+      latest     when the newest was flagged (the push cursor moves there)
+      chat_id    the chat they all belong to, or None when they span several chats (or there are none)
+      message_id the archive id of THE message when exactly one was deleted, else None
+    The ids end up only inside the end-to-end-encrypted push payload, so tapping the notification can open the right place;
+    they are opaque numbers - no chat name or text is read here.
+    """
+    row = conn.execute(
+        sql_text(
+            "SELECT COUNT(*) AS n, MAX(deleted_at) AS latest, COUNT(DISTINCT chat_id) AS chats, MIN(chat_id) AS chat_id, MIN(id) AS message_id "
+            "FROM messages WHERE is_deleted AND deleted_at > :since"
+        ),
+        {"since": since},
+    ).one()
+    count = int(row.n)
+    return {
+        "count": count,
+        "latest": row.latest,
+        "chat_id": int(row.chat_id) if row.chats == 1 and row.chat_id is not None else None,
+        "message_id": int(row.message_id) if count == 1 and row.message_id is not None else None,
+    }
+
+
 # ---------------------------------------------------------------------------
 # Backfill
 # ---------------------------------------------------------------------------
