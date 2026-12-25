@@ -55,6 +55,7 @@ const adminViewState = {
   storageBusy: false,
   limitEditingId: null, // the account whose "change limit" editor is open in the Storage card
   limitBusyId: null, // ... and while its save request is running
+  wipeBusyId: null, // the account whose files are being removed right now (its "Remove files" button is disabled)
 };
 
 function formatDate(isoString) {
@@ -116,7 +117,6 @@ function renderUserRow(user, currentUserId) {
     actions = `
       <div class="settings-actions">
         <button type="button" class="modal__btn" data-action="${lockAction}" data-user-id="${user.id}" ${busy ? "disabled" : ""}>${lockLabel}</button>
-        ${user.has_archive ? `<button type="button" class="modal__btn" data-action="wipe-files" data-user-id="${user.id}" data-username="${escapeHtml(user.username)}" ${busy ? "disabled" : ""}>${t("admin.wipeFilesButton")}</button>` : ""}
         <button type="button" class="modal__btn modal__btn--danger" data-action="delete" data-user-id="${user.id}" data-username="${escapeHtml(user.username)}" ${busy ? "disabled" : ""}>${t("admin.deleteButton")}</button>
       </div>
     `;
@@ -204,12 +204,7 @@ function renderUsersList(root) {
 
 async function handleUserAction(root, btn) {
   const userId = Number(btn.dataset.userId);
-  const action = btn.dataset.action; // "lock" | "unlock" | "delete" | "wipe-files"
-
-  if (action === "wipe-files") {
-    await handleWipeFiles(root, userId, btn.dataset.username);
-    return;
-  }
+  const action = btn.dataset.action; // "lock" | "unlock" | "delete"
 
   if (action === "delete") {
     // Typed confirmation (lib/dialog.js) - same "type the exact username back" guard as scripts/manage_admin.py's delete-admin:
@@ -256,6 +251,8 @@ async function handleUserAction(root, btn) {
     }
     adminViewState.busyUserId = null;
     await loadUsers(root); // re-fetch rather than patch in place - simplest way to stay consistent with the server
+    // The Storage card lists the same accounts (a "Locked" badge, the rows themselves): it is stale after any of these three unless it is re-read too.
+    await loadStorage(root);
     // A deleted user's invite now shows "(account since deleted)" - refresh that list too.
     if (action === "delete") await loadInvites(root);
   } catch {
@@ -266,7 +263,8 @@ async function handleUserAction(root, btn) {
 }
 
 /**
- * "Remove files": delete every saved FILE of one account (not its messages) to free disk space - api/routes/admin.py, POST /users/{id}/wipe-files.
+ * "Remove files" (a button on the Storage card's account rows): delete every saved FILE of one account, not its messages, to free disk space -
+ * api/routes/admin.py, POST /users/{id}/wipe-files.
  * Typed confirmation, like deleting an account: it is irreversible, and it is somebody else's data.
  * The server checks the typed name again, so this guard is for the person, not for security.
  */
@@ -281,8 +279,8 @@ async function handleWipeFiles(root, userId, username) {
   );
   if (!ok) return;
 
-  adminViewState.busyUserId = userId;
-  renderUsersList(root);
+  adminViewState.wipeBusyId = userId;
+  renderStorageBodyInto(root);
   try {
     const res = await apiFetch(`/api/admin/users/${userId}/wipe-files`, {
       method: "POST",
@@ -290,25 +288,25 @@ async function handleWipeFiles(root, userId, username) {
       body: JSON.stringify({ confirm_username: username }),
     });
     const body = await res.json().catch(() => ({}));
-    adminViewState.busyUserId = null;
+    adminViewState.wipeBusyId = null;
     if (!res.ok) {
-      renderUsersList(root);
+      renderStorageBodyInto(root);
       const outdated = body.detail?.reason === "archive_outdated";
       await showAlert(
         outdated ? t("admin.wipeFilesOutdated") : describeError(body.detail),
       );
       return;
     }
-    // The numbers on the Storage card change, so it is re-fetched with the list.
-    await loadUsers(root);
+    // The Storage numbers just changed, and so may the list.
+    await Promise.all([loadStorage(root), loadUsers(root)]);
     await showAlert(
       t("admin.wipeFilesDone")
         .replace("{n}", String(body.files_removed))
         .replace("{size}", formatBytes(body.bytes_freed)),
     );
   } catch {
-    adminViewState.busyUserId = null;
-    renderUsersList(root);
+    adminViewState.wipeBusyId = null;
+    renderStorageBodyInto(root);
     await showAlert(t("common.error"));
   }
 }
@@ -580,6 +578,7 @@ function renderStorageBodyInto(root) {
     el.innerHTML = renderStorageBody(s, {
       editingId: adminViewState.limitEditingId,
       busyId: adminViewState.limitBusyId,
+      wipeBusyId: adminViewState.wipeBusyId,
     });
   }
   const btn = root.querySelector("#admin-storage-refresh");
@@ -637,7 +636,14 @@ function wireStorageBody(root) {
     const edit = e.target.closest("[data-limit-edit]");
     const cancel = e.target.closest("[data-limit-cancel]");
     const reset = e.target.closest("[data-limit-reset]");
-    if (edit) {
+    const wipe = e.target.closest("[data-wipe-files]");
+    if (wipe) {
+      handleWipeFiles(
+        root,
+        Number(wipe.dataset.wipeFiles),
+        wipe.dataset.username,
+      );
+    } else if (edit) {
       adminViewState.limitEditingId = Number(edit.dataset.limitEdit);
       renderStorageBodyInto(root);
       body.querySelector("[data-limit-form] input")?.focus();
