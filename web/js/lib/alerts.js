@@ -523,6 +523,7 @@ function onClick(event) {
   }
   if (target.closest('[data-notes-action="mark-all"]')) {
     markAllRead();
+    closePanel(); // everything is read: nothing left to look at, so the pop-up gets out of the way
     return;
   }
 

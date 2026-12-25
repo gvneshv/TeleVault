@@ -133,7 +133,8 @@ function wasReloaded() {
 }
 
 // The tabs worth coming back to after a reload.
-// "admin" is left out: its tab is added after the account is known, so it cannot be shown yet.
+// "admin" is left out here: its tab is added after the account is known, so it cannot be shown yet.
+// It is restored separately, once that tab exists (see restoreAdminTab()).
 const RESTORABLE_VIEWS = ["chats", "stats", "backfill", "settings", "guide"];
 const VIEW_KEY = "televault:view";
 
@@ -144,6 +145,15 @@ function rememberView(viewName) {
     sessionStorage.setItem(VIEW_KEY, viewName);
   } catch {
     /* no storage: a reload simply lands on Chats */
+  }
+}
+
+/** True when the admin tab was the one open before a reload (the tab itself is put back by restoreAdminTab()). */
+function adminWasOpen() {
+  try {
+    return sessionStorage.getItem(VIEW_KEY) === "admin";
+  } catch {
+    return false;
   }
 }
 
@@ -281,6 +291,8 @@ document.addEventListener("DOMContentLoaded", () => {
   showView("chats");
   const remembered = reloaded ? recallView() : null;
   if (remembered && remembered !== "chats") showView(remembered);
+  // The admin tab does not exist yet (it is added once the account is known), so a reload on it is finished later, once.
+  let adminRestorePending = reloaded && adminWasOpen();
 
   // A chat route (a pasted link, the Back button) while another tab is open brings the Chats tab forward.
   // Guarded so a click inside the chat view itself - which also changes the hash - is not treated as a tab switch (and so does not trigger a refresh).
@@ -316,8 +328,14 @@ document.addEventListener("DOMContentLoaded", () => {
   document.addEventListener("televault:authchange", async (event) => {
     const admin = isAdmin();
     if (adminBadge) adminBadge.hidden = !admin;
-    if (admin) mountAdminTab();
-    else unmountAdminTab();
+    if (admin) {
+      mountAdminTab();
+      if (adminRestorePending) showView("admin");
+    } else {
+      unmountAdminTab();
+    }
+    // Only a settled answer ends the wait: an early "logged out" event, before the refresh at load resolves, must not cancel it.
+    if (admin || event.detail.state === "in") adminRestorePending = false;
 
     if (usernameEl) {
       if (event.detail.state === "in") {

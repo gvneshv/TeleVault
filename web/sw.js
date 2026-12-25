@@ -165,9 +165,10 @@
  * v94 (saved-files notes): changed js/lib/alerts.js (two notes for "the waiting files were saved"), js/i18n/en.js, js/i18n/uk.js
  * v95 (web push): ADDED js/lib/push.js (in SHELL_FILES); the push and notificationclick handlers below;
  * changed js/views/settings.js (Settings -> Notifications), js/lib/errors.js, js/i18n/{en,uk}.js
+ * v96 (reload + notes): changed js/app.js (a reload on the Admin tab comes back to it), js/lib/alerts.js ("Mark all read" closes the pop-up)
  */
 
-const CACHE_NAME = "televault-shell-v95";
+const CACHE_NAME = "televault-shell-v96";
 const SHELL_FILES = [
   "/",
   "/index.html",
