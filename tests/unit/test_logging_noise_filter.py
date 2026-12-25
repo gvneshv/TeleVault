@@ -1,8 +1,8 @@
-"""utils/logging_setup.py: the asyncio filter hides exactly one harmless Windows message and nothing else."""
+"""utils/logging_setup.py: the asyncio filter hides exactly one harmless Windows message; the access log never prints a query string."""
 
 import logging
 
-from utils.logging_setup import _ClientResetNoise
+from utils.logging_setup import _ClientResetNoise, _HideQueryStrings
 
 
 def _record(exc: BaseException | None, message: str) -> logging.LogRecord:
@@ -42,5 +42,39 @@ class TestClientResetNoise:
         try:
             setup_logging("INFO", None)
             assert any(isinstance(f, _ClientResetNoise) for f in logger.filters)
+        finally:
+            logger.filters[:] = before
+
+def _access(path: str) -> logging.LogRecord:
+    """A record shaped like uvicorn's access line: (client, method, full path, http version, status)."""
+    return logging.LogRecord("uvicorn.access", logging.INFO, __file__, 1, '%s - "%s %s HTTP/%s" %d', ("127.0.0.1:5000", "GET", path, "1.1", 200), None)
+
+
+class TestHideQueryStrings:
+    def test_the_query_string_is_cut_off_the_request_line(self):
+        record = _access("/api/messages?q=my%20secret&page=2")
+        assert _HideQueryStrings().filter(record) is True, "the line itself is still logged"
+        text = record.getMessage()
+        assert "my%20secret" not in text and "page=2" not in text
+        assert "GET /api/messages?[hidden] HTTP/1.1" in text and text.endswith("200")
+
+    def test_a_path_without_a_query_is_untouched(self):
+        record = _access("/api/health")
+        _HideQueryStrings().filter(record)
+        assert record.getMessage() == '127.0.0.1:5000 - "GET /api/health HTTP/1.1" 200'
+
+    def test_an_unexpected_record_shape_passes_through(self):
+        record = logging.LogRecord("uvicorn.access", logging.INFO, __file__, 1, "plain message?x=1", None, None)
+        assert _HideQueryStrings().filter(record) is True and record.getMessage() == "plain message?x=1"
+
+    def test_setup_logging_installs_it_once(self):
+        from utils.logging_setup import setup_logging
+
+        logger = logging.getLogger("uvicorn.access")
+        before = list(logger.filters)
+        try:
+            setup_logging("INFO", None)
+            setup_logging("INFO", None)
+            assert sum(isinstance(f, _HideQueryStrings) for f in logger.filters) == 1
         finally:
             logger.filters[:] = before

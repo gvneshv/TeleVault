@@ -150,10 +150,12 @@ export async function disablePush() {
   try {
     const subscription = await currentSubscription();
     if (subscription === null) return;
-    await apiFetch(
-      `/api/push/subscriptions?endpoint=${encodeURIComponent(subscription.endpoint)}`,
-      { method: "DELETE" },
-    );
+    // The address goes in the body, never in the URL: URLs end up in access logs.
+    await apiFetch("/api/push/unsubscribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ endpoint: subscription.endpoint }),
+    });
     await subscription.unsubscribe();
   } catch {
     /* the browser or the network refused: the card reads the real state again afterwards */

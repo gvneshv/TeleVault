@@ -45,6 +45,22 @@ class _ClientResetNoise(logging.Filter):
         return not (getattr(exc, "winerror", None) == 10054 and "_call_connection_lost" in record.getMessage())
 
 
+class _HideQueryStrings(logging.Filter):
+    """
+    Cuts the query string off the request line that uvicorn's access log prints ("GET /api/messages?q=secret HTTP/1.1").
+
+    A query string can hold what the person searched for, a device address or a timestamp, and the access log goes to the console,
+    to journald or to whatever collects the output.
+    The path, the method and the status stay, which is all that debugging needs.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str) and "?" in args[2]:
+            record.args = (*args[:2], args[2].split("?", 1)[0] + "?[hidden]", *args[3:])
+        return True
+
+
 def setup_logging(log_level: str = "INFO", log_file: str | None = None) -> None:
     """
     Set up the root logger with a console handler and, optionally, a rotating file handler.
@@ -89,6 +105,9 @@ def setup_logging(log_level: str = "INFO", log_file: str | None = None) -> None:
     # Telethon is fairly verbose at DEBUG - keep it at WARNING unless you're actively debugging the Telegram connection itself.
     logging.getLogger("telethon").setLevel(logging.WARNING)
     logging.getLogger("asyncio").addFilter(_ClientResetNoise())
+    access = logging.getLogger("uvicorn.access")
+    if not any(isinstance(f, _HideQueryStrings) for f in access.filters):
+        access.addFilter(_HideQueryStrings())
 
     logging.getLogger(__name__).info(
         f"Logging initialised - level={log_level.upper()}"

@@ -11,14 +11,14 @@ import logging
 import time
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.engine import Connection
 
 import control_db
 from api.dependencies import get_control_db, get_current_user
 from api.push_dispatcher import build_payload, send_web_push
 from api.schemas.push import PushEndpointIn, PushKeyOut, PushSavedOut, PushSubscriptionIn, PushTestOut
-from utils.push_endpoints import MAX_ENDPOINT_LENGTH, is_allowed_endpoint
+from utils.push_endpoints import is_allowed_endpoint
 from utils.push_keys import load_or_create_vapid, public_key_b64
 from utils.security import DecodedAccessToken
 
@@ -77,14 +77,20 @@ def save_subscription(
     return PushSavedOut(subscribed=True)
 
 
-@router.delete("/subscriptions", response_model=PushSavedOut)
+@router.post("/unsubscribe", response_model=PushSavedOut)
 def remove_subscription(
-    endpoint: str = Query(min_length=1, max_length=MAX_ENDPOINT_LENGTH),
+    body: PushEndpointIn,
     current: DecodedAccessToken = Depends(get_current_user),
     conn: Connection = Depends(get_control_db),
 ) -> PushSavedOut:
-    """Forget this browser. Always answers the same (also when it was not registered): the end state is what the caller wanted."""
-    control_db.queries.delete_push_subscription(conn, current["user_id"], endpoint)
+    """
+    Forget this browser.
+    Always answers the same (also when it was not registered): the end state is what the caller wanted.
+
+    A POST with the address in the body, not a DELETE with it in the URL: the address identifies a device at its push service,
+    and a URL lands in access logs, proxies and browser history, a body does not.
+    """
+    control_db.queries.delete_push_subscription(conn, current["user_id"], body.endpoint)
     return PushSavedOut(subscribed=False)
 
 

@@ -109,23 +109,35 @@ class TestSubscribe:
         assert resp.status_code == 503 and resp.json()["detail"]["reason"] == "control_database_not_migrated"
 
 
+UNSUB = "/api/push/unsubscribe"
+
+
 class TestUnsubscribe:
-    def test_a_device_can_be_removed(self, client, alice, control_engine):
+    def test_the_address_is_never_part_of_a_url(self, client, alice):
+        """A URL lands in access logs and proxies; the device address belongs in the body.
+        The old DELETE-with-query route is gone."""
         token, _, _ = alice
         _sub(client, token)
         resp = client.delete("/api/push/subscriptions", headers=auth(token), params={"endpoint": GOOD})
+        assert resp.status_code in (404, 405)
+        assert client.post(UNSUB, headers=auth(token), params={"endpoint": GOOD}).status_code == 422, "the query string is not read"
+
+    def test_a_device_can_be_removed(self, client, alice, control_engine):
+        token, _, _ = alice
+        _sub(client, token)
+        resp = client.post(UNSUB, headers=auth(token), json={"endpoint": GOOD})
         assert resp.status_code == 200 and resp.json() == {"subscribed": False}
         assert _rows(control_engine) == []
 
     def test_removing_an_unknown_device_is_not_an_error(self, client, alice):
         token, _, _ = alice
-        assert client.delete("/api/push/subscriptions", headers=auth(token), params={"endpoint": GOOD}).status_code == 200
+        assert client.post(UNSUB, headers=auth(token), json={"endpoint": GOOD}).status_code == 200
 
     def test_nobody_can_remove_another_accounts_device(self, client, alice, control_engine):
         token, _, admin = alice
         bob_token, _ = make_user(client, admin, "bob")
         _sub(client, token)
-        client.delete("/api/push/subscriptions", headers=auth(bob_token), params={"endpoint": GOOD})
+        client.post(UNSUB, headers=auth(bob_token), json={"endpoint": GOOD})
         assert len(_rows(control_engine)) == 1
 
     def test_deleting_the_account_removes_its_devices(self, client, alice, control_engine):
