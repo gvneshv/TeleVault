@@ -175,7 +175,12 @@ document.addEventListener("DOMContentLoaded", () => {
   const navList = document.querySelector(".app-nav__list");
   const visitedViews = new Set();
 
-  function showView(viewName) {
+  /**
+   * @param {string} viewName
+   * @param {{ remember?: boolean }} [options] remember: false for the automatic default at start-up, so it cannot overwrite
+   *   the tab remembered from before the reload before that has been read (it did: every reload landed on Chats).
+   */
+  function showView(viewName, { remember = true } = {}) {
     const isRevisit = visitedViews.has(viewName);
     visitedViews.add(viewName);
 
@@ -193,7 +198,7 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     });
 
-    rememberView(viewName);
+    if (remember) rememberView(viewName);
 
     // The chat view pads and scrolls its own panes, so the pane around it drops its padding and footer (CSS reads this attribute).
     const main = document.querySelector(".app-main");
@@ -288,7 +293,7 @@ document.addEventListener("DOMContentLoaded", () => {
     history.replaceState(null, "", location.pathname + location.search);
   // The chat view is started first so a chat route already in the address bar is opened right away.
   initChatView();
-  showView("chats");
+  showView("chats", { remember: false });
   const remembered = reloaded ? recallView() : null;
   if (remembered && remembered !== "chats") showView(remembered);
   // The admin tab does not exist yet (it is added once the account is known), so a reload on it is finished later, once.

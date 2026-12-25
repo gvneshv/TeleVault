@@ -47,7 +47,19 @@ class TestNotesPopup:
 
 
 class TestReloadKeepsTheTab:
+    def test_the_start_up_default_does_not_overwrite_the_remembered_tab(self):
+        """The first version stored "chats" (the automatic default) before reading the tab that was open: every reload landed on Chats."""
+        app = _src("app.js")
+        assert 'showView("chats", { remember: false })' in app
+        assert "if (remember) rememberView(viewName)" in app
+
+
     def test_a_reload_on_the_admin_tab_comes_back_to_it(self):
         app = _src("app.js")
         assert "adminWasOpen()" in app and "adminRestorePending" in app
         assert re.search(r"if \(adminRestorePending\) showView\(\"admin\"\)", app)
+
+class TestPushAddressStaysOutOfUrls:
+    def test_the_browser_sends_the_device_address_in_the_body(self):
+        body = _function_body(_src("lib", "push.js"), "export async function disablePush(")
+        assert "encodeURIComponent" not in body and "/api/push/unsubscribe" in body
